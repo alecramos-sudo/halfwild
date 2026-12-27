@@ -17,6 +17,7 @@ import { DatabaseSync } from "node:sqlite";
 import { codeMark } from "../code.ts";
 import { changeConfig, dailyReplies, file, httpsPort, loadConfig, pairingHost, type AgentSettings } from "../config.ts";
 import { configModelLine, makeAgent } from "../agents/index.ts";
+import { choices, seats } from "../agents/choices.ts";
 import { access, agentName, choose, claudeParts, getClaudeParts, hasPrice, inSwitch, introduce, isBegun, isProven, noServer, openAccessWindow, openKeyWindow, planIsHere, prove, ready, save, settingsNow, signInLine, toolKey, type Guide } from "./agent-steps.ts";
 import { askPlan, onPlan, planFix, planOf, runsOn, signInWords, withPlan } from "./plan.ts";
 import { lookIn, pastedFolder, realFolder, type Program } from "./a-folder.ts";
@@ -354,6 +355,23 @@ async function phoneCommand(g: Guide, args: Args) {
   await guide(g, args);
 }
 
+/** The agents the phone can switch between. `remove 2` takes one out; the one that answers now stays. */
+async function agentsCommand(g: Guide, args: Args) {
+  if (!hasConfig()) throw new Stopped("setup", [`Nothing is set up yet. Run ${ANYWHERE} first.`]);
+  const [what, which] = args.words, list = choices(loadConfig());
+  if (what !== undefined) {
+    const picked = what === "remove" && /^\d{1,2}$/.test(which ?? "") ? list[Number(which) - 1] : undefined;
+    if (!picked) throw new Stopped("agents", [warn("Say which one by its number."), `For example: ${ANYWHERE} agents remove 2`]);
+    if (picked.current) throw new Stopped("agents", [warn(`${picked.label} is the one that answers now.`), `Switch to another first: ${ANYWHERE} agent`]);
+    changeConfig((c) => { c.agents = seats(c).filter((s) => s.id !== picked.id).map((s) => s.settings); });
+    return g.front.end([`${bold(picked.label)} is out of the list. Its key, if it had one, is still in server/.env.`]);
+  }
+  await g.front.end([
+    ...list.map(({ label, pays, current }, i) => `${i + 1}. ${bold(label)}${current ? ", answering now" : ""}. ${pays}.`), "",
+    `To add one: ${ANYWHERE} agent`, ...(list.length > 1 ? [`To take one out: ${ANYWHERE} agents remove 2`] : []),
+  ]);
+}
+
 async function limitCommand(g: Guide, args: Args) {
   if (!hasConfig()) throw new Stopped("setup", [`Nothing is set up yet. Run ${ANYWHERE} first.`]);
   const asked = args.words[0];
@@ -394,7 +412,7 @@ async function phonesCommand(g: Guide, args: Args) {
 
 // MARK: Starting
 
-const COMMANDS: Record<string, (g: Guide, args: Args) => Promise<void>> = { guide, agent: agentCommand, key: keyCommand, access: accessCommand, limit: limitCommand, phones: phonesCommand, phone: phoneCommand };
+const COMMANDS: Record<string, (g: Guide, args: Args) => Promise<void>> = { guide, agent: agentCommand, agents: agentsCommand, key: keyCommand, access: accessCommand, limit: limitCommand, phones: phonesCommand, phone: phoneCommand };
 
 /** Flags whose value is a person's own words. With nothing after it, one of these is an empty answer. */
 const WORDS = ["name", "you", "about", "folder"];

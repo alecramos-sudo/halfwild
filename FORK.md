@@ -1,6 +1,6 @@
 # This fork
 
-A fork of [krispuckett/halfwild](https://github.com/krispuckett/halfwild) with two more animals: an orca and a teacup pig. Everything else is Kris's. `AGENTS.md` still holds for the whole repo; this file says only what's different here.
+A fork of [krispuckett/halfwild](https://github.com/krispuckett/halfwild) with two more animals, an orca and a teacup pig, and two things for a pair of people on one Mac: handing work to each other, and picking who answers from the phone. Everything else is Kris's. `AGENTS.md` still holds for the whole repo; this file says only what's different here.
 
 ## Branches
 
@@ -17,7 +17,10 @@ A fork of [krispuckett/halfwild](https://github.com/krispuckett/halfwild) with t
 | The teacup pig, picked in Settings, Animal | `app/Agent/World/IslandPixelPiglet.metal`, `IslandPixelPigletSim.swift`, its line in `IslandAnimal.swift` |
 | The scripts that draw them | `app/scripts/animals/` |
 | The hooks they hang on | `dress` in `IslandPixelDolphinSim.swift` and `IslandPixelCorgiSim.swift`, `PIXEL_DRESS` in the two shaders |
-| What the tests know about them | the list of ids and the shared homes in `app/AgentTests/IslandTests.swift` |
+| Handing work to the other person on the same Mac | `server/handoffs.ts`, its wiring in `server.ts` and `turn.ts`, `test/handoffs.test.ts`, and `peer` and `handOff` in the app |
+| Picking who answers from the phone | `server/agents/choices.ts`, `answerWith` in `server.ts`, `./halfwild agents`, `test/choices.test.ts`, and Runs on in the app's Settings |
+| A background server's own name, for two on one Mac | `service` in `config.ts`, `bg_label` in `halfwild` |
+| What the tests know about the animals | the list of ids and the shared homes in `app/AgentTests/IslandTests.swift` |
 
 The orca is the dolphin's performance in another skin, and the pig is the corgi's. So a fix of Kris's to either reaches ours by itself. When he redraws the dolphin or the corgi, run the script again:
 

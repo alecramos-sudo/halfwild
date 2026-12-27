@@ -182,8 +182,28 @@ struct FeaturesTests {
     }
 
     @Test func practiceDataListsWhatTheServerAnswers() {
-        for name in Features.Name.allCases where !Features.messageActions.contains(name) { #expect(Features.practice.has(name)) }
+        // One agent plays them all, so there's none to switch to.
+        #expect(!Features.practice.has(.agents))
+        for name in Features.Name.allCases where !Features.messageActions.contains(name) && name != .agents { #expect(Features.practice.has(name)) }
         #expect(Features.practice.actions == [.branch])
+    }
+
+    /// A server from before them sends no list, and never meets them.
+    @Test func handOffsAndSwitchingShowOnlyWhenListed() {
+        for name in [Features.Name.handoffs, .agents] {
+            #expect(!Features.unknown.has(name) && !Features(listed: ["todos"]).has(name))
+            #expect(Features(listed: [name.rawValue]).has(name))
+        }
+    }
+
+    @Test func healthNamesTheOtherPerson() throws {
+        func read(_ peer: String) throws -> Health {
+            try JSONDecoder.brain.decode(Health.self, from: Data(#"{"ok": true, "name": "Halfwild", "model": "fake", "now": "2026-12-27T09:00:00Z"\#(peer)}"#.utf8))
+        }
+        #expect(try read(#", "peer": {"name": "Sam"}"#).peer?.name == "Sam")
+        #expect(try read("").peer == nil)
+        // One it can't read is nobody, and health still counts.
+        #expect(try read(#", "peer": "Sam""#).peer == nil)
     }
 
     @Test func practiceHealthListsWhatPracticeShows() async throws {

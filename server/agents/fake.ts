@@ -17,6 +17,8 @@
 //   remind me to ...         adds a to-do through Halfwild's own to-do tool, read from the words:
 //                            "in 5 minutes", "in 2 hours", "tomorrow", "at 3pm", "tomorrow at 9:30am"
 //   rename ... to ...        gives the to-do with those words new ones: "rename the dentist one to Call the vet"
+//   hand over ... with ...   hands it to the other person, when there is one: "hand over the paint with buy two
+//                            tins and book the ladder". "hand this over" hands over what was said before it
 //   let go of ...            takes the to-do with those words off the list: "let go of the dentist one"
 //   fail:<code>              any code from CONTRACT.md, Connect: fail:auth, fail:billing, fail:busy,
 //                            fail:model...; fail:empty sends no words; fail:crash throws
@@ -67,6 +69,27 @@ const AS: Record<string, string> = { pdf: "a PDF", text: "text", image: "a pictu
 
 /** Whether the words ask for the long, slow reply. "Plan a slow Saturday" (the app suggests it) doesn't. */
 const isSlow = (text: string) => /(?<!\ban? )\bslow\b|\bslow reply\b/i.test(text);
+
+/**
+ * "hand over the paint to Sam with buy two tins and book the ladder", as hand_off takes it. Nothing for
+ * other words, or when they name someone else than there is to hand to: `status`, the tool's, says who that is.
+ */
+export function fakeHandoff(text: string, history: Turn["history"], status: string): { title: string; note: string; todos?: { title: string }[] } | undefined {
+  // One mark ends the sentence. Another may be the name's own: "Hand this over to Sam Jr.."
+  const plain = (s: string) => s.trim().replace(/[.!]$/, "");
+  const isPeer = (who: string) => plain(who).toLowerCase() === plain(status.replace(/^Handing it to /, "")).toLowerCase();
+  const said = plain(text), this_ = said.match(/^hand this over(?: to (.+))?$/i);
+  if (this_) {
+    if (this_[1] && !isPeer(this_[1])) return undefined;
+    const last = history.findLast((m) => m.role === "person")?.text.trim();
+    return last ? { title: cut(last, 60), note: last } : undefined;
+  }
+  const m = said.match(/^hand over (.+?)(?: to (.+?))?(?: with (.+))?$/i);
+  if (!m || (m[2] && !isPeer(m[2]))) return undefined;
+  const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const todos = m[3]?.split(/,\s*|\s+and\s+/).filter(Boolean).map((t) => ({ title: big(t) }));
+  return { title: big(m[1]), note: said, ...(todos?.length ? { todos } : {}) };
+}
 
 /** The reply's words, before streaming: what came in, said back. */
 export function fakeReply(message: Turn["message"], history: Turn["history"] = []): string {
@@ -190,7 +213,7 @@ async function* answer(turn: Turn): AsyncGenerator<AgentEvent> {
   }
 
   // "remind me", "rename" and "let go of": the to-do tools, and what they answered said back.
-  let answered = "";
+  let answered = "", handedOver = "";
   const use = async function* (name: string, args: (list: string) => object | undefined) {
     const tool = turn.tools.find((t) => t.name === name);
     if (!tool || signal.aborted) return;
@@ -209,9 +232,17 @@ async function* answer(turn: Turn): AsyncGenerator<AgentEvent> {
     });
   }
 
+  const hand = turn.tools.find((t) => t.name === "hand_off"), handed = hand && fakeHandoff(text, turn.history, hand.status);
+  if (hand && handed && !signal.aborted) {
+    yield steps.halfwild(hand);
+    handedOver = hand.run(handed);
+    await pause(150, signal);
+  }
+
   // Its words alone: the to-do's id and machine date after them are for a model to read.
   answered = answered.replace(/ t-[0-9a-f]+: .*$/s, "");
-  const reply = fakeReply(turn.message, turn.history) + (answered ? `\n\nThe to-do tool said: ${answered}` : "");
+  const reply = fakeReply(turn.message, turn.history) + (answered ? `\n\nThe to-do tool said: ${answered}` : "")
+    + (handedOver ? `\n\nThe hand-off tool said: ${handedOver}` : "");
   yield* spoken(reply, isSlow(text) ? slowly() : 15, signal);
 }
 

@@ -31,6 +31,7 @@ import type { ApnsConfig } from "./apns.ts";
 import { file, home, serverDir, cleanHost, isLocalHost, agentSettings, newToken, type Config } from "./config.ts";
 import { ensureCert, trustLine } from "./tls.ts";
 import { configModelLine } from "./agents/index.ts";
+import { withAgent } from "./agents/choices.ts";
 import { DEFAULT_MODEL } from "./agents/claude/claude.ts";
 import { brand, cleanKey, hasConfig, introduceIn, renamePersona, savedKey, saveKey, schemeFor, setBrand, writeConfig, writePersona } from "./guide/files.ts";
 import { keyFor } from "./guide/choices.ts";
@@ -42,9 +43,14 @@ const isFake = (config: Config) => agentSettings(config, {}).id === "fake";
 
 /** Another model: "fake" is the practice agent, and any other name turns it off. Whichever agent answers keeps its other settings. */
 function setModel(config: Config, model: string) {
-  if (!config.agent) config.model = model;
-  else if (model === "fake") config.agent = { id: "fake" };
-  else config.agent = config.agent.id === "fake" ? { id: "claude", auth: "key", model } : { ...config.agent, model };
+  const before = agentSettings(config, {});
+  if (!config.agent) {
+    config.model = model;
+    // From before "agent" there was only this. A real one that practice takes over from is kept in the list.
+    if (model !== "fake" || before.id === "fake") return;
+    Object.assign(config, withAgent({ ...config, agent: before }, { id: "fake" }));
+  } else Object.assign(config, withAgent(config, model === "fake" ? { id: "fake" }
+    : config.agent.id === "fake" ? { id: "claude", auth: "key", model } : { ...config.agent, model }));
 }
 
 /** The key the agent in config.json uses: Claude's, unless it's another provider's. */

@@ -7,7 +7,7 @@ import { request } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { file, httpsPort, isLocalHost, loadConfig, newToken, pairingHost, serverDir, changeConfig, type AgentSettings, type Config } from "../config.ts";
+import { file, httpsPort, isLocalHost, loadConfig, newToken, pairingHost, serverDir, serviceLabel, changeConfig, type AgentSettings, type Config } from "../config.ts";
 import { clip } from "../log.ts";
 import { pace, sleep } from "./front.ts";
 import { KEY_NAMES } from "./choices.ts";
@@ -52,7 +52,7 @@ export async function freePort(from = Number(process.env.HALFWILD_FIRST_PORT) ||
 // MARK: Up and down
 
 /** It runs by itself, and starts when the person logs in. */
-export const inBackground = async () => (await run("launchctl", ["print", `gui/${process.getuid?.() ?? 501}/local.halfwild.${loadConfig().scheme}.server`])).code === 0;
+export const inBackground = async () => (await run("launchctl", ["print", `gui/${process.getuid?.() ?? 501}/${serviceLabel(loadConfig())}`])).code === 0;
 
 let child: number | undefined;
 /** What a server started here is given: this shell's names, without a key or a model from it, so server/.env and config.json decide. */
@@ -76,7 +76,7 @@ const portsAreFree = async () => (await isFree(loadConfig().port)) && (await isF
 /** Makes sure it's up. Answers false when it wouldn't start; its log says why. */
 export async function ensure(): Promise<boolean> {
   if (await health()) return true;
-  if (await inBackground()) { await run("launchctl", ["kickstart", `gui/${process.getuid?.() ?? 501}/local.halfwild.${loadConfig().scheme}.server`]); if (await up()) return true; }
+  if (await inBackground()) { await run("launchctl", ["kickstart", `gui/${process.getuid?.() ?? 501}/${serviceLabel(loadConfig())}`]); if (await up()) return true; }
   const before = { at: pairingHost(loadConfig()), port: loadConfig().port };
   for (let tries = 0; tries < 3; tries++) {
     // One that's just stopping lets go of the port in a moment. Anything else keeps it, and ours takes another.
@@ -143,7 +143,7 @@ export async function stop() {
 /** Starts it again, so it reads config.json and .env afresh. */
 export async function restart(): Promise<boolean> {
   if (await inBackground()) {
-    await run("launchctl", ["kickstart", "-k", `gui/${process.getuid?.() ?? 501}/local.halfwild.${loadConfig().scheme}.server`]);
+    await run("launchctl", ["kickstart", "-k", `gui/${process.getuid?.() ?? 501}/${serviceLabel(loadConfig())}`]);
     await sleep(300);
     if (await up()) return true;
   } else await stop();

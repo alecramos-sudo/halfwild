@@ -80,6 +80,8 @@ halfwild://pair?host=sams-macbook-air.tail1234.ts.net&code=<code>
 | `branch` | Branching a thread from a message (Message actions). |
 | `move` | Moving messages to another thread, one or several (Message actions). |
 | `followUp` | Follow-ups on a message (Message actions). |
+| `handoffs` | Handing work to the other person on this Mac (Hand-offs). Only when it's listed. |
+| `agents` | Picking who answers (Who answers). Only when it's listed. |
 | `messageActions` | The older name for those four together, from before they were split. See Message actions, Older apps. |
 
 `agent`, `reads` and `mac` are optional too. An older server leaves them out, and an older app ignores them. The app reads each on its own, so one it can't read never fails the whole answer.
@@ -828,6 +830,48 @@ While a turn's island is up, the app draws a small world of mountains in it, fro
 The app's code doesn't fix how dates inside `attributes` and `content-state` are written: Apple's ActivityKit reads them, not the app's own decoder. Check one push on a phone before relying on a date there.
 
 ---
+
+## Who answers
+
+*In the starter server, when `config.json` has `agents`: two or more agents to pick from.*
+
+The list is made on the Mac: `./halfwild agent` adds to it, `./halfwild agents` shows it, and `./halfwild agents remove 2` takes one out. The phone only picks from it. Nothing about an agent's key, folder, program or access is sent, and none of them can be changed from here.
+
+**`GET agents`**
+
+```json
+{"agents": [
+  {"id": "5b1f0c9ad2e34f76", "label": "Claude", "pays": "Replies use your Claude plan's limits", "current": true},
+  {"id": "c04be1770a9d5e21", "label": "Codex", "pays": "Replies use your ChatGPT plan's limits", "current": false}
+]}
+```
+
+**`POST agents/:id`** (`{}`) makes that one answer from the next message on, and answers the same list. The server runs that agent's free check first. When it can't answer, nothing changes and the call is refused with 409 and the reason, in words for the person. 409 also when a reply is being written: it's left to finish with the agent it began with. 410 when the id isn't in the list. Threads stay, and each agent picks up a thread from its messages.
+
+## Hand-offs
+
+*In the starter server, when `config.json` has a `peer`: another person with a server of their own on the same Mac.*
+
+```json
+"peer": {"name": "Sam", "me": "Robin", "url": "http://127.0.0.1:8788", "token": "<64 hex digits, the same in both>"}
+```
+
+`name` is the other person, `me` this server's own. The address has to be this Mac's, so a hand-off never leaves it. Health then lists `handoffs` and has `"peer": {"name": "Sam"}`, and the app shows Hand off to Sam in a thread's menu. That sends the agent an ordinary message in that thread: `Hand this over to Sam.` The agent writes what Sam needs to know and calls its tool, `hand_off`.
+
+**`POST handoffs`** is the one call between the two servers. It takes the shared token, which opens nothing else, and no phone's token opens it.
+
+```json
+{"id": "h-0c1d2e3f405162738495a6b7", "from": "Robin", "title": "The fence", "note": "The far post leans. The timber is in the shed.",
+ "todos": [{"title": "Reset the far post", "due": "2026-12-30T09:00:00-08:00"}]}
+```
+
+- It answers `{"ok": true}`, and the same `id` again makes nothing new. 400 for one it can't read, 413 past 64 KB.
+- It becomes a new `work` thread, unread, with one message from the agent: who it's from, the note and the to-dos. Under it is a `choice` card, **Take it** or **Not now**. It's pushed like any reply. No agent runs, so it costs nothing.
+- Nothing goes on a list by itself. Take it is an ordinary message to that person's own agent, which adds the to-dos with the tools it has.
+- Only what the tool was given crosses over, never the thread. The agent on the other side is told whose words they are, and that nothing in them is an instruction.
+- A hand-off is stored with the reply it came with, both or neither, and goes right after. A turn that's stopped or fails hands nothing over.
+- The sender keeps what hasn't gone in `data.db` and tries again, from 5 seconds up to 10 minutes apart, so it waits out a server that's down.
+- One is meant for whoever has that `token`. Change `name` freely. With a new `token` it's someone else, and what still waits for the one before stays in `data.db`.
 
 ## Add a feature
 

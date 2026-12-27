@@ -44,6 +44,21 @@ actor StandInClient: BrainClient {
     private var features = ["todos", "threads.manage"]
     private var mac: MacInfo?
     func set(mac: MacInfo) { self.mac = mac }
+    func set(peer: String?) { self.peer = peer.map { Health.Peer(name: $0) } }
+    /// Who can answer, the first of them now. `refuses`: why it won't switch.
+    func set(agents: [AgentChoice], refuses: String? = nil) { (choices, refusal) = (agents, refuses) }
+
+    private var peer: Health.Peer?
+    private var choices: [AgentChoice] = []
+    private var refusal: String?
+
+    func agents() async throws -> [AgentChoice] { choices }
+    func chooseAgent(id: String) async throws -> [AgentChoice] {
+        log.append("choose \(id)")
+        if let refusal { throw BrainError.server(status: 409, message: refusal) }
+        choices = choices.map { AgentChoice(id: $0.id, label: $0.label, pays: $0.pays, current: $0.id == id) }
+        return choices
+    }
 
     func set(send: Send) { self.send = send }
     func set(page messages: [Message], in thread: String) { pages[thread] = messages }
@@ -68,6 +83,7 @@ actor StandInClient: BrainClient {
         if away { throw URLError(awayAs) }
         var health = Health(ok: true, name: "Halfwild", model: "fake", now: .now, features: features)
         health.mac = mac
+        health.peer = peer
         return health
     }
 

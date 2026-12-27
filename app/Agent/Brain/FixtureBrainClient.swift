@@ -42,11 +42,14 @@ actor FixtureBrainClient: BrainClient {
     }
     #endif
 
+    /// Who practice hands work to.
+    static let peer = Health.Peer(name: "Sam")
+
     // MARK: Threads
 
     func health() async throws -> Health {
         Health(ok: true, name: "Practice (fixtures)", model: "claude-opus-5-5", now: .now,
-               features: Features.practice.listed.map(Array.init))
+               features: Features.practice.listed.map(Array.init), peer: Self.peer)
     }
 
     func threads() async throws -> [ThreadSummary] {

@@ -76,6 +76,7 @@ You’ll see every tool server and hook that starts on its own, and you’ll be 
 ./halfwild              how things are, and it fixes what it can
 ./halfwild key          a new key for the agent that answers
 ./halfwild agent        another agent; your threads stay
+./halfwild agents       who your phone can switch between, and removing one
 ./halfwild access       what an agent in a folder can do there
 ./halfwild limit 50     the most replies in a day
 ./halfwild phones       the phones that can talk to your agent, and removing one
@@ -92,6 +93,22 @@ Your phone switches once the new agent has answered on your Mac. To use Claude o
 **Keeping your Mac awake.** In System Settings, open Battery, then Options (or Energy, on a Mac with no battery). Turn on “Prevent automatic sleeping” for when the display is off. A laptop also has to be plugged in with the lid open.
 
 **Stopping it.** `./halfwild server --stop` stops the server, and it won’t start when you log in anymore. `./halfwild` starts it again for now, and `./halfwild server --background` starts it every time you log in.
+
+## Two people on one Mac
+
+Two people can each have an agent of their own on one Mac, and hand each other work. Each has their own copy of this folder, with its own threads, to-dos, keys and phone.
+
+1. Set up the first one as usual. Then clone this repo again into another folder, like `~/halfwild-sam`, and set that one up too. It takes a port of its own.
+2. When both are called Halfwild, give the second a name of its own for the background server: `"service": "sam"` in its `server/config.json`.
+3. Give the second an address of its own. With Tailscale: `tailscale serve --bg --https=10001 <its port>`, then `./halfwild setup --host your-mac.your-tailnet.ts.net:10001`.
+4. Add a `peer` to both `server/config.json` files. [CONTRACT.md](CONTRACT.md), Hand-offs, shows what goes in it. The token is the same in both: `openssl rand -hex 32` makes one.
+5. Start both again: `./halfwild server --background` in each folder.
+
+Then hold a thread in the list and tap Hand off, or tell your agent “hand this to Sam.” They get it as a new thread and choose whether to take it.
+
+A Claude or ChatGPT plan is for one person, and both companies say not to share an account. So the second person uses a plan of their own, or an API key.
+
+**More than one AI.** Run `./halfwild agent` once for each. Then Settings on your phone has them all under Runs on.
 
 ## Notifications
 

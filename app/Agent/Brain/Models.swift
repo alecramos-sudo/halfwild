@@ -50,10 +50,14 @@ struct Health: Codable, Sendable {
     /// server that doesn't say.
     var agent: AgentInfo? = nil
     var mac: MacInfo? = nil
+    /// The other person on that Mac, whom work can be handed to; nil when there's nobody.
+    var peer: Peer? = nil
+
+    struct Peer: Codable, Equatable, Sendable { let name: String }
 }
 
 extension Health {
-    /// `agent` and `mac` are each read on their own, so one the app can't read never fails health.
+    /// `agent`, `mac` and `peer` are each read on their own, so one the app can't read never fails health.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         ok = try c.decode(Bool.self, forKey: .ok)
@@ -63,6 +67,7 @@ extension Health {
         features = try c.decodeIfPresent([String].self, forKey: .features)
         agent = try? c.decodeIfPresent(AgentInfo.self, forKey: .agent)
         mac = try? c.decodeIfPresent(MacInfo.self, forKey: .mac)
+        peer = try? c.decodeIfPresent(Peer.self, forKey: .peer)
     }
 }
 
@@ -98,6 +103,18 @@ extension AgentInfo {
         folder = try? c.decodeIfPresent(String.self, forKey: .folder)
     }
 }
+
+/// One of the agents that can answer (CONTRACT.md, Who answers), from the list made on the Mac.
+struct AgentChoice: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let label: String
+    /// Who pays for a reply, in the server's words.
+    let pays: String
+    let current: Bool
+}
+
+/// GET agents, and what POST agents/:id answers.
+struct AgentChoices: Codable, Sendable { let agents: [AgentChoice] }
 
 /// The Mac the server runs on: its name, and the command to type there.
 struct MacInfo: Codable, Equatable, Sendable {

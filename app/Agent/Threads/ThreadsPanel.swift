@@ -765,6 +765,9 @@ private struct ThreadActions: ViewModifier {
                    systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox") {
                 Task { await model.setArchived(thread, !thread.isArchived) }
             }
+            if model.has(.handoffs), let peer = model.peer {
+                Button("Hand off to \(peer.name)", systemImage: "arrowshape.turn.up.right") { model.handOff(thread) }
+            }
         }
     }
 }
@@ -1190,9 +1193,23 @@ extension ThreadsPanel {
             if model.isLive, let runs = model.agent?.label ?? model.modelName {
                 Section {
                     sectionLabel(Brand.name, foot: false)
-                    // Which agent answers, chosen on the Mac.
-                    settingsFact("Runs on", systemImage: Theme.agentSymbol, value: runs, note: model.agent?.problem?.message,
-                                 last: model.agent?.folder == nil && model.mac == nil)
+                    let last = model.agent?.folder == nil && model.mac == nil
+                    if model.has(.agents), model.agents.count > 1 {
+                        // Which agent answers, from the list made on the Mac.
+                        settingsMenu("Runs on", systemImage: Theme.agentSymbol, value: model.switchingTo == nil ? runs : "Switching",
+                                     note: model.switchTrouble ?? model.agent?.problem?.message, last: last) {
+                            ForEach(model.agents) { choice in
+                                // The check moves once the Mac has said yes.
+                                Toggle(isOn: Binding { choice.current } set: { _ in Task { await model.answer(with: choice) } }) {
+                                    Text(choice.label)
+                                    Text(choice.pays)
+                                }
+                            }
+                        }
+                        .disabled(model.switchingTo != nil)
+                    } else {
+                        settingsFact("Runs on", systemImage: Theme.agentSymbol, value: runs, note: model.agent?.problem?.message, last: last)
+                    }
                     if let folder = model.agent?.folder {
                         settingsFact("Folder", systemImage: "folder", value: folder,
                                      note: model.agent?.access == "full" ? "Can change files and run commands there" : "Can only read it",
@@ -1256,6 +1273,8 @@ extension ThreadsPanel {
         // From here and not from the Animal page, which draws the first five as it opens: asked for there,
         // they came too late to help.
         .task { await AnimalShaders.prepare(IslandAnimal.all) }
+        // Asked again when the server first says it has them, and on another Mac.
+        .task(id: AgentsAsk(listed: model.has(.agents), generation: model.generation)) { await model.loadAgents() }
         // In the palette's ink, as Threads sets its own.
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -1266,6 +1285,9 @@ extension ThreadsPanel {
             }
         }
     }
+
+    /// When to ask who can answer.
+    private struct AgentsAsk: Equatable { let listed: Bool, generation: Int }
 
     /// A panel row: icon column, name, and the current choice where a count sits.
     private func settingsRow(_ title: String, systemImage: String?, value: String?) -> some View {
@@ -1306,27 +1328,33 @@ extension ThreadsPanel {
     /// A row that only tells: a name, its value, and a line under it when there's more to say.
     private func settingsFact(_ title: String, systemImage: String, value: String, note: String? = nil,
                               last: Bool) -> some View {
+        settingsNoted(title, systemImage: systemImage, value: value, note: note)
+            .accessibilityElement(children: .combine)
+            .panelHairline(last: last)
+    }
+
+    /// A row, and a line under it when there's more to say.
+    private func settingsNoted(_ title: String, systemImage: String?, value: String?, note: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             settingsRow(title, systemImage: systemImage, value: value)
             if let note {
                 Text(note)
                     .font(.subheadline)
                     .foregroundStyle(Theme.quiet)
+                    .multilineTextAlignment(.leading)
                     .padding(.leading, settingsIconColumn + 14)
                     .padding(.top, -8)
                     .padding(.bottom, 14)
             }
         }
-        .accessibilityElement(children: .combine)
-        .panelHairline(last: last)
     }
 
-    private func settingsMenu<Choices: View>(_ title: String, systemImage: String?, value: String?, last: Bool = false,
+    private func settingsMenu<Choices: View>(_ title: String, systemImage: String?, value: String?, note: String? = nil, last: Bool = false,
                                              @ViewBuilder choices: () -> Choices) -> some View {
         Menu {
             choices()
         } label: {
-            settingsRow(title, systemImage: systemImage, value: value)
+            settingsNoted(title, systemImage: systemImage, value: value, note: note)
         }
         .buttonStyle(PressStyle())
         .panelHairline(last: last)

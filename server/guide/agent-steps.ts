@@ -16,6 +16,7 @@ import { findLocal } from "../agents/api.ts";
 import { checkFolder } from "../agents/folder.ts";
 import { failure } from "../agents/words.ts";
 import { findClaude, PLAN_MODEL, serversThatStart, STEERS, theirSettings } from "../agents/claude/plan.ts";
+import { withAgent } from "../agents/choices.ts";
 import { mac } from "../mac.ts";
 import { hide } from "../log.ts";
 import { hostOf, lookIn, nameFrom, pastedFolder, shown, startMark, type Found, type Program } from "./a-folder.ts";
@@ -543,7 +544,8 @@ export async function save(settings: AgentSettings) {
   if (hasConfig()) {
     const { model: _old, ...config } = loadConfig();
     config.macToken ??= newToken();
-    writeConfig({ ...config, agent: settings } as Config);
+    // Whoever answered before stays in the list, so the phone can switch back.
+    writeConfig(withAgent(config as Config, settings));
     return;
   }
   const name = brand("BRAND_NAME") || PRODUCT;
