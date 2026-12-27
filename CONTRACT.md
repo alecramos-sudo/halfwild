@@ -510,7 +510,7 @@ Every card is a JSON object with a `type`. A card missing a required field, or o
 
 | `type` | Required | Optional | What the app does |
 |---|---|---|---|
-| `checklist` | `title`, `items` (strings) | | A list to check off. |
+| `checklist` | `title`, `items` (strings) | | A list to check off. The starter makes several of one with over 50. |
 | `choice` | `question`, `options` (2 to 5 strings) | | Buttons. A tap sends that option as the person's next message. |
 | `link` | `url` (web), `title` | `summary`, `price`, `image` (web), `site` | A link preview. A reply's links show together as a gallery. |
 | `place` | `name`, `address` | `note`, `url` (web; any other url drops the card) | A place. A tap opens Maps. |
@@ -912,7 +912,7 @@ The agent finds and reads notes there with `notes_find` and `note_read`, and can
 
 ## Walk notes
 
-*In the starter server (`server/walk.ts`).* A long voice memo, or one they call a walk, comes back sorted: to-dos, things for the other person, work, ideas, things to remember, and what it couldn't make out. Under it is a checklist of what it would keep, 40 at a time when there are more than 50. It's told to keep nothing until they send what they checked. A memo's transcript can be 120,000 characters, about two hours of talking.
+*In the starter server (`server/walk.ts`).* A long voice memo, or one they call a walk, comes back sorted: to-dos, things for the other person, work, ideas, things to remember, and what it couldn't make out. Under it is a checklist of what it would keep, as more than one card when there are over 50. It's told to keep nothing until they send what they checked. A memo's transcript can be 120,000 characters, about two hours of talking.
 
 ## Add a feature
 

@@ -34,9 +34,14 @@ const list = (v: unknown, min: number, max: number): v is string[] => Array.isAr
 export const yesTo = (n: number) => `Do it (${n})`;
 export const YES = /^Do it \((\d+)\)$/i;
 
+const LONGEST_LIST = 50;
+/** A checklist too long for one card, as several, so nothing on it is lost. */
+const parts = (card: any): any[] => (card?.type === "checklist" && Array.isArray(card.items) && card.items.length > LONGEST_LIST && card.items.length <= 10 * LONGEST_LIST
+  ? Array.from({ length: Math.ceil(card.items.length / LONGEST_LIST) }, (_, i) => ({ ...card, items: card.items.slice(i * LONGEST_LIST, (i + 1) * LONGEST_LIST) })) : [card]);
+
 /** Each type the model may write: its fields and nothing else, or nothing when one is missing. */
 const MODEL_CARDS: Record<string, (card: any) => object | undefined> = {
-  checklist: ({ title, items }) => (words(title) && list(items, 1, 50) ? { type: "checklist", title, items } : undefined),
+  checklist: ({ title, items }) => (words(title) && list(items, 1, LONGEST_LIST) ? { type: "checklist", title, items } : undefined),
   choice: ({ question, options }) => (words(question) && list(options, 2, 5) && !options.some((o) => YES.test(o.trim())) ? { type: "choice", question, options } : undefined),
 };
 
@@ -60,8 +65,8 @@ export function cards(raw: string): object[] {
     // The thread's name comes the same way, and isn't a card (names.ts).
     if (type === "name") continue;
     const read = Object.hasOwn(MODEL_CARDS, type) ? MODEL_CARDS[type] : undefined;
-    const kept = read?.(card);
-    if (kept) out.push(kept);
+    const kept = parts(card).map((part) => read?.(part));
+    if (kept.every((part) => part !== undefined)) out.push(...kept);
     else logError(`Dropped a card of type "${type.replace(/[^\w-]/g, "").slice(0, 30)}": ${read ? "a required field is missing or not valid" : "the model may write only " + Object.keys(MODEL_CARDS).join(" and ")}.`);
   }
   return out;

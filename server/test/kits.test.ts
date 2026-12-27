@@ -134,8 +134,8 @@ async function service({ stream = false, stale = 404 } = {}) {
     calls.push(call);
     const { status, hang, result, raw } = answer(call);
     if (hang) return void res.destroy();
-    if (status) return void res.writeHead(status).end();
-    if (raw) return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...raw }));
+    if (status && !raw) return void res.writeHead(status).end();
+    if (raw) return void res.writeHead(status ?? 200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...raw }));
     say(result);
   });
   await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
@@ -214,7 +214,7 @@ test("a yes that got no answer isn't called done, or done again", async () => {
 });
 
 test("only a real answer to that call counts as done, and nothing unclear is sent again", async () => {
-  for (const unclear of [{ status: 202 }, { status: 204 }, { status: 400 }, { status: 500 }, { raw: { id: 999, result: { content: [] } } }, { raw: {} }, { raw: { result: {} } }, { raw: { error: { code: -32603, message: "broke halfway" } } }]) {
+  for (const unclear of [{ status: 202 }, { status: 202, raw: { result: { content: [{ type: "text", text: "queued" }] } } }, { status: 204 }, { status: 400 }, { status: 500 }, { raw: { id: 999, result: { content: [] } } }, { raw: {} }, { raw: { result: {} } }, { raw: { error: { code: -32603, message: "broke halfway" } } }]) {
     const s = await service(), kit = await connect(s.settings);
     await run(kit, "calendar__block_time", { title: "First" });
     s.says(() => unclear);
@@ -328,6 +328,12 @@ test("in a turn: with nothing private connected, pages are as they were", async 
   assert.equal(told[0].sites, undefined);
   assert.match(told[0].instructions, /search the web and read pages/);
   assert.deepEqual(told[0].tools.map((t) => t.name), ["remember", "recall", "forget"]);
+});
+
+test("a checklist too long for one card comes as several, with everything on it", () => {
+  const made = (n: number) => cards(`\`\`\`card\n${JSON.stringify({ type: "checklist", title: "Your walk", items: Array.from({ length: n }, (_, i) => `Thought ${i + 1}`) })}\n\`\`\``) as any[];
+  assert.deepEqual([50, 51, 120, 501].map((n) => made(n).map((c) => c.items.length)), [[50], [50, 1], [50, 50, 20], []]);
+  assert.equal(made(51)[1].items[0], "Thought 51");
 });
 
 test("a walk is sorted for the other person only when there is one", () => {

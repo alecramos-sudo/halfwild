@@ -38,6 +38,8 @@ export class McpClient {
     }
     const wanted = (message as { id?: number }).id;
     if (wanted === undefined || !res.body) { await res.body?.cancel(); return { session: next }; }
+    // Anything but a plain 200, like "accepted", says it isn't done yet.
+    if (res.status !== 200) { await res.body.cancel(); throw new Error(`it answered ${res.status}`); }
     if (res.headers.get("content-type")?.includes("text/event-stream")) {
       for await (const event of sse(res.body)) if (event?.id === wanted) return { answer: event, session: next };
     } else {
