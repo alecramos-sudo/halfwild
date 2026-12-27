@@ -1,0 +1,184 @@
+// To-dos on both people's lists, on two real servers with the practice agent, and side by side in one
+// process: both ways, both at once, one side down, taken off, and what never crosses.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { call, makeHome, sleep, startIn, type Running } from "./helpers.ts";
+import { Shared } from "../shared.ts";
+import { Todos, todoTools, typedId } from "../todos.ts";
+import { runTool } from "../agents/tool-server.ts";
+
+const token = randomBytes(32).toString("hex");
+let robin: Running, sam: Running;
+
+before(async () => {
+  const [a, b] = [await makeHome(), await makeHome()];
+  const meet = (at: typeof a, me: string, name: string, port: number) => {
+    const path = join(at.home, "config.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), peer: { name, me, url: `http://127.0.0.1:${port}`, token } }));
+  };
+  meet(a, "Robin", "Sam", b.port);
+  meet(b, "Sam", "Robin", a.port);
+  [robin, sam] = await Promise.all([startIn(a), startIn(b)]);
+});
+after(async () => { await Promise.all([robin?.stop(), sam?.stop()]); });
+
+const list = async (s: Running) => (await call(s, "GET", "reminders")).body.reminders as any[];
+async function until(s: Running, id: string, ok: (t: any) => boolean, within = 15_000) {
+  let last: any;
+  for (const end = Date.now() + within; Date.now() < end; await sleep(100)) if (ok(last = (await list(s)).find((t) => t.id === id))) return last;
+  assert.fail(`It never came to that: ${JSON.stringify(last)}. ${s.log().slice(-400)}`);
+}
+
+test("over the wire: one is shared, and what either does to it is on both", async () => {
+  assert.ok((await call(robin, "GET", "health")).body.features.includes("todos.share"));
+  const { reminder } = (await call(robin, "POST", "reminders", { clientId: "milk-1", title: "Buy milk", notes: "Two of them" })).body;
+  await call(robin, "POST", "reminders", { clientId: "own-1", title: "A present for Sam" });
+  assert.equal((await call(robin, "POST", `reminders/${reminder.id}/share`, { on: true })).body.reminder.shared, "Shared with Sam");
+  const theirs = await until(sam, reminder.id, Boolean);
+  assert.deepEqual([theirs.title, theirs.notes, theirs.shared, theirs.origin.label], ["Buy milk", "Two of them", "Shared with Robin", "From Robin"]);
+  await call(sam, "POST", `reminders/${reminder.id}/done`, {});
+  await until(robin, reminder.id, (t) => t?.state === "done");
+  assert.equal((await list(sam)).some((t) => /present/.test(t.title)), false);
+});
+
+test("over the wire: a stranger, and a phone, can't put one there", async () => {
+  const post = (key: string) => fetch(`${sam.base}shared-todos`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: `{"todos":[]}` });
+  assert.deepEqual([(await post("f".repeat(64))).status, (await post(sam.token)).status, (await post(token)).status], [404, 404, 200]);
+  assert.equal((await call(robin, "POST", "reminders/t-000000000000/share", { on: true })).status, 404);
+  assert.equal((await call(robin, "POST", `reminders/${typedId("own-1")}/share`, {})).status, 400);
+});
+
+// MARK: Side by side
+
+/** Two lists with the wire between them in the test's hands: `cross` takes what's new each way until nothing is. */
+function pair() {
+  const side = (me: string, name: string) => {
+    const todos = new Todos(new DatabaseSync(":memory:")), heard = { n: 0 };
+    return { todos, heard, shared: new Shared(todos, { name, me, url: "http://127.0.0.1:1", token }, () => { heard.n++; }) };
+  };
+  const a = side("Robin", "Sam"), b = side("Sam", "Robin");
+  const real = globalThis.fetch;
+  let sent: any[] = [];
+  const carry = async (from: typeof a, to: typeof a, lose = false) => {
+    globalThis.fetch = (async (_url: string, init: any) => { sent.push(JSON.parse(init.body)); to.shared.receive(JSON.parse(init.body)); return new Response("{}", { status: lose ? 503 : 200 }); }) as any;
+    try { await from.shared.deliver(); await from.shared.deliver(Date.now() + 120_000); } finally { globalThis.fetch = real; }
+  };
+  const cross = async () => { for (let i = 0; i < 6; i++) { const n = sent.length; await carry(a, b); await carry(b, a); if (sent.length === n) return i; } assert.fail("it never settles"); };
+  const at = (s: typeof a, id: string) => { const r = s.todos.kept(id); return r && [r.title, r.state, r.due && r.due.length > 10 ? new Date(r.due).toISOString() : r.due]; };
+  const same = (id: string) => assert.deepEqual(at(a, id), at(b, id));
+  return { a, b, cross, carry, at, same, sent: () => sent };
+}
+const add = (s: ReturnType<typeof pair>["a"], title: string, more: object = {}) => { const { id } = s.todos.create({ title, clientId: title, ...more }); s.shared.share(id, true); return id; };
+
+test("both change it at once: a new time and a Done both stay, and it settles", async () => {
+  const { a, b, cross, at, same } = pair(), id = add(a, "Book the ferry");
+  await cross();
+  a.todos.patch(id, { due: "2030-05-01T09:00:00-07:00" });
+  b.todos.done(id);
+  await cross();
+  assert.deepEqual(at(a, id), ["Book the ferry", "done", "2030-05-01T16:00:00.000Z"]);
+  same(id);
+});
+
+test("both rename it at once: one name wins, the same on both", async () => {
+  for (let i = 0; i < 8; i++) {
+    const { a, b, cross, same } = pair(), id = add(a, "Paint");
+    await cross();
+    a.todos.patch(id, { title: "Paint the hall" });
+    b.todos.patch(id, { title: "Paint the shed" });
+    await cross();
+    same(id);
+  }
+});
+
+test("Done, open again, let go and taken back cross, and a day stays a day with a ping of its own", async () => {
+  const { a, b, cross, at, same } = pair(), id = add(a, "Bins", { due: "2030-05-01" });
+  await cross();
+  assert.deepEqual([at(b, id)![2], b.todos.kept(id)!.pinged], ["2030-05-01", 0]);
+  for (const step of [() => b.todos.done(id), () => a.todos.reopen(id, null), () => a.todos.letgo(id), () => b.todos.reopen(id, null), () => a.todos.remove(id), () => a.todos.reopen(id, null)]) {
+    step();
+    await cross();
+    same(id);
+  }
+  assert.equal(at(b, id)![1], "open");
+});
+
+test("one whose time has passed when it gets there doesn't ping", async () => {
+  const { a, b, cross } = pair(), id = add(a, "Call", { due: new Date(Date.now() - 60_000).toISOString() });
+  await cross();
+  assert.deepEqual(b.todos.duePings(), []);
+  assert.ok(b.todos.kept(id));
+});
+
+test("an answer that got lost, or one that comes twice, changes nothing more", async () => {
+  const { a, b, carry, cross, sent } = pair(), id = add(a, "Milk");
+  await carry(a, b, true);
+  b.todos.done(id);
+  for (const again of [...sent()]) b.shared.receive(again);
+  await cross();
+  assert.deepEqual([a.todos.kept(id)!.state, b.todos.list().length], ["done", 1]);
+  const heard = b.heard.n;
+  b.shared.receive(sent().at(-1));
+  assert.equal(b.heard.n, heard);
+});
+
+test("off again, each keeps a copy of their own, and sharing it again gives theirs what this one says", async () => {
+  const { a, b, cross, at } = pair(), id = add(a, "Garden");
+  await cross();
+  b.shared.share(id, false);
+  await cross();
+  a.todos.patch(id, { title: "Garden, front" });
+  b.todos.done(id);
+  await cross();
+  assert.deepEqual([at(a, id), at(b, id)], [["Garden, front", "open", null], ["Garden", "done", null]]);
+  assert.deepEqual([a.todos.json(a.todos.kept(id)!), b.todos.json(b.todos.kept(id)!)].map((t: any) => t.shared), [undefined, undefined]);
+  a.shared.share(id, true);
+  await cross();
+  assert.deepEqual(at(b, id), ["Garden, front", "open", null]);
+});
+
+test("why, the next step and where it came from stay home", async () => {
+  const { a, b, cross, sent } = pair(), id = add(a, "Gift", { why: "a secret reason", threadId: "t-secret", origin: { kind: "thread", label: "From secrets", threadId: "t-secret" } });
+  a.todos.patch(id, { nextStep: "a secret step" });
+  await cross();
+  assert.doesNotMatch(JSON.stringify(sent()), /secret/);
+  assert.equal(b.todos.kept(id)!.why, null);
+});
+
+test("one that can't be read is left out, and the rest go on", async () => {
+  const { a, b, cross, sent } = pair(), id = add(a, "Good");
+  await cross();
+  const good = sent()[0].todos[0], with_ = (field: string, said: object) => ({ id: "t-aaaaaaaaaaaa", fields: { ...good.fields, [field]: { ...good.fields[field], ...said } } });
+  const bad = [{ id: "../x", fields: good.fields }, { id: "t-aaaaaaaaaaaa" }, null, with_("title", { v: "" }), with_("title", { v: "x".repeat(301) }), with_("due", { v: "whenever" }), with_("state", { v: "gone" }),
+    with_("on", { v: "yes" }), with_("title", { at: [1e12, "0".repeat(16)] }), with_("title", { at: [1, "x' or 1"] }), with_("title", { at: null })];
+  b.shared.receive({ todos: bad });
+  assert.deepEqual(b.todos.list().map((r) => r.id), [id]);
+  assert.throws(() => b.shared.receive({ todos: "x" } as any), /can't be read/);
+  assert.throws(() => b.shared.receive({ todos: Array(21).fill(good) } as any), /can't be read/);
+});
+
+test("with someone else as the peer, what was shared with the one before doesn't go to them", async () => {
+  const { a, cross } = pair(), id = add(a, "Ours");
+  await cross();
+  a.todos.patch(id, { title: "Ours, changed" });
+  const next = new Shared(a.todos, { name: "Alex", me: "Robin", url: "http://127.0.0.1:1", token: "e".repeat(64) }, () => {});
+  const real = globalThis.fetch, went: any[] = [];
+  globalThis.fetch = (async (_: string, init: any) => { went.push(init.body); return new Response("{}"); }) as any;
+  try { await next.deliver(); } finally { globalThis.fetch = real; }
+  assert.deepEqual(went, []);
+  assert.equal((a.todos.json(a.todos.kept(id)!) as any).shared, undefined);
+});
+
+test("the agent shares one by its id, and its list says so", async () => {
+  const { a } = pair(), { id } = a.todos.create({ title: "Call the plumber" });
+  const say = async (name: string, args: object) => (await runTool([...a.shared.tools(), ...todoTools(a.todos, { turnId: "c", threadId: "messages", threadTitle: "", messageId: "m", card: () => {}, changed: () => {} })], name, args)).text;
+  assert.match(await say("todo_share", { id }), /on Sam's list too/);
+  assert.match(await say("todo_list", {}), /Call the plumber \[shared with Sam\]/);
+  assert.match(await say("todo_unshare", { id }), /stays on both lists/);
+  assert.doesNotMatch(await say("todo_list", {}), /shared/);
+  assert.match(await say("todo_share", { id: "t-nope" }), /^Couldn't/);
+});

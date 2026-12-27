@@ -11,6 +11,7 @@
 //   media.ts       photos, files and voice memos: saved, served back, and read to the agent
 //   todos.ts       the to-do list, the agent's tools for it, and a ping at each one's time
 //   handoffs.ts    work passed to and from the other person on this Mac, when there is one
+//   shared.ts      to-dos on both their lists
 //   memory.ts      what the agent remembers of its person
 //   library.ts     their own notes, to look things up in
 //   connections.ts their calendar and other services, over MCP
@@ -39,6 +40,7 @@ import { saveMedia, saveAudio, serveUpload, Refused, sendBody } from "./media.ts
 import { mayPass, send as sendPush, replyPayload, wakePayload, type PushKind } from "./apns.ts";
 import { Todos, TodoError, pingName, pingPayload, startPings, stillAhead } from "./todos.ts";
 import { HANDOFF_LIMIT, Handoffs, Received, peerIn, startHandoffs } from "./handoffs.ts";
+import { SHARED_LIMIT, Shared, startShared } from "./shared.ts";
 import { choices, seats, withAgent } from "./agents/choices.ts";
 import { Memories } from "./memory.ts";
 import { Library } from "./library.ts";
@@ -89,7 +91,7 @@ const state = new AgentState(agent, config.name, mac);
  */
 const features = (): string[] => [
   ...(handoffs && agent.can.tools ? ["handoffs"] : []), ...(choosable().length > 1 ? ["agents"] : []),
-  "threads.manage", "search", "branch", ...(agent.can.tools ? ["todos"] : []), ...(agent.can.images ? ["images"] : []),
+  "threads.manage", "search", "branch", ...(agent.can.tools ? ["todos", ...(shared ? ["todos.share"] : [])] : []), ...(agent.can.images ? ["images"] : []),
   "files", "memos", ...(config.apns ? ["liveActivity"] : []),
 ];
 
@@ -152,9 +154,12 @@ const peer = peerIn(config), received = new Received(store);
 const handoffs = peer && new Handoffs(store, peer, (threadId, id, markdown) =>
   void pushReply({ threadId, clientId: "", id, markdown, fromNotification: false, watched: false }).catch(logError), received);
 
+/** To-dos on both lists, with that same peer. */
+const shared = peer && new Shared(todos, peer, todosChanged);
+
 /** More the agent can do, each only when config.json has it. */
 const library = Library.from(config), connections = Connections.from(config, store.db);
-const kits = [new Memories(store.db), ...(library ? [library] : []), ...(connections ? [connections] : []), walkNotes(peer)];
+const kits = [new Memories(store.db), ...(library ? [library] : []), ...(connections ? [connections] : []), ...(shared ? [shared] : []), walkNotes(peer)];
 
 const toolServer = new ToolServer();
 const turns = new Turns(store, config, pushReply, {
@@ -263,6 +268,9 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   // The other person's server, which can hand something over and nothing else.
   if (handoffs && method === "POST" && path === "handoffs" && handoffs.knows(req.headers.authorization)) {
     return json(res, 200, handoffs.receive(await body(req, HANDOFF_LIMIT)));
+  }
+  if (handoffs && shared && method === "POST" && path === "shared-todos" && handoffs.knows(req.headers.authorization)) {
+    return json(res, 200, shared.receive(await body(req, SHARED_LIMIT)));
   }
   const caller = callerOf(req);
   if (!caller) return json(res, 404, { error: "not found" });
@@ -407,7 +415,7 @@ async function reminders(read: () => Promise<Record<string, any>>, res: ServerRe
     const result = todos.update(card, typeof op === "string" ? op : "state", zoneFrom(timeZone));
     return json(res, 200, { state: result.state, ...(result.reminder ? { reminder: todos.json(result.reminder) } : {}) });
   }
-  const m = path.match(/^reminders\/([^/]+)(?:\/(done|later|reopen|letgo|remove|stop))?$/);
+  const m = path.match(/^reminders\/([^/]+)(?:\/(done|later|reopen|letgo|remove|stop|share))?$/);
   if (!m || (method === "PATCH") !== !m[2] || (method !== "PATCH" && method !== "POST")) return json(res, 404, { error: "not found" });
   const id = idFrom(m[1]);
   const b = await read();
@@ -421,6 +429,10 @@ async function reminders(read: () => Promise<Record<string, any>>, res: ServerRe
     case "remove": todos.remove(id); return answer(undefined);
     // The agent doesn't do to-dos itself here, so there's nothing to stop; the to-do stays.
     case "stop": return answer(todos.get(id));
+    case "share":
+      if (!shared) return json(res, 404, { error: "not found" });
+      if (typeof b.on !== "boolean") throw new HttpError(400, "Sharing a to-do needs on: true or false.");
+      return answer(shared.share(id, b.on));
   }
 }
 
@@ -472,6 +484,7 @@ const ready = async (simulator: boolean) => {
   // port is ours: a second copy would take pings from the one that's running, and then stop.
   startPings(todos, (row) => pushAll(pingPayload(config.name, todos.json(row)), { type: "alert", collapse: pingName(row) }));
   if (handoffs) startHandoffs(handoffs);
+  if (shared) startShared(shared);
   connections?.start();
   log(`${config.name} is listening on port ${PORT} for your phone${simulator ? `, and on https://localhost:${HTTPS} for the simulator` : ""}.`);
   void state.check();
