@@ -160,14 +160,15 @@ enum ReminderHandover {
 
     /// Whether the server took it. A remove the server doesn't know the id for has nothing left to
     /// undo; a change to a to-do the server doesn't know is let go, and the list is fetched again.
-    /// A new one the server has no route for (an older server) waits.
+    /// A new one the server has no route for (an older server) waits. So does taking one off the other
+    /// person's list, with every later change to it behind it: those are meant for one list alone.
     private static func send(_ item: Pending, client: any BrainClient) async -> Sent {
         do {
             return .taken(try await item.change.send(item.id, client: client))
         } catch BrainError.notFound {
             switch item.change {
             case .remove: return .taken(nil)
-            case .create: return .waiting
+            case .create, .share(nil, _): return .waiting
             default: return .dropped
             }
         } catch BrainError.server(let status, _) where status == 400 || status == 409 {

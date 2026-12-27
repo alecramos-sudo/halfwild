@@ -40,7 +40,7 @@ import { saveMedia, saveAudio, serveUpload, Refused, sendBody } from "./media.ts
 import { mayPass, send as sendPush, replyPayload, wakePayload, type PushKind } from "./apns.ts";
 import { Todos, TodoError, pingName, pingPayload, startPings, stillAhead } from "./todos.ts";
 import { HANDOFF_LIMIT, Handoffs, Received, peerIn, startHandoffs } from "./handoffs.ts";
-import { SHARED_LIMIT, Shared, startShared } from "./shared.ts";
+import { SHARED_LIMIT, Shared, startShared, takeOff } from "./shared.ts";
 import { choices, seats, withAgent } from "./agents/choices.ts";
 import { Memories } from "./memory.ts";
 import { Library } from "./library.ts";
@@ -399,6 +399,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
 
 /** The to-do calls (CONTRACT.md, To-dos). Each answers `{reminder}` as it's stored now. */
 async function reminders(read: () => Promise<Record<string, any>>, res: ServerResponse, method: string, path: string) {
+  const zoneIn = (name: unknown) => { const zone = zoneFrom(name); if (zone.given) todos.here = zone; return zone; };
   const answer = (row: Record<string, any> | undefined) => json(res, 200, row ? { reminder: todos.json(row) } : { ok: true });
   if (method === "GET" && path === "reminders") {
     return json(res, 200, { reminders: todos.list().map((r) => todos.json(r)) });
@@ -407,19 +408,19 @@ async function reminders(read: () => Promise<Record<string, any>>, res: ServerRe
     const b = await read();
     if (typeof b.clientId !== "string" || !b.clientId || typeof b.title !== "string") throw new HttpError(400, "A to-do needs a clientId and words.");
     if (b.placeId || b.desk === true) throw new HttpError(400, "This server keeps to-dos by time only, not by place or desk.");
-    return answer(todos.create({ clientId: b.clientId, title: b.title, due: typeof b.due === "string" ? b.due : null, zone: zoneFrom(b.timeZone),
+    return answer(todos.create({ clientId: b.clientId, title: b.title, due: typeof b.due === "string" ? b.due : null, zone: zoneIn(b.timeZone),
       notes: typeof b.notes === "string" ? b.notes : undefined, origin: { kind: "typed", label: "You added it" } }));
   }
   if (method === "POST" && path === "reminders/update") {
     const { card, op, timeZone } = await read();
-    const result = todos.update(card, typeof op === "string" ? op : "state", zoneFrom(timeZone));
+    const result = todos.update(card, typeof op === "string" ? op : "state", zoneIn(timeZone));
     return json(res, 200, { state: result.state, ...(result.reminder ? { reminder: todos.json(result.reminder) } : {}) });
   }
   const m = path.match(/^reminders\/([^/]+)(?:\/(done|later|reopen|letgo|remove|stop|share))?$/);
   if (!m || (method === "PATCH") !== !m[2] || (method !== "PATCH" && method !== "POST")) return json(res, 404, { error: "not found" });
   const id = idFrom(m[1]);
   const b = await read();
-  const zone = zoneFrom(b.timeZone);
+  const zone = zoneIn(b.timeZone);
   switch (m[2]) {
     case undefined: return answer(todos.patch(id, b, zone));
     case "done": return answer(todos.done(id));
@@ -430,8 +431,11 @@ async function reminders(read: () => Promise<Record<string, any>>, res: ServerRe
     // The agent doesn't do to-dos itself here, so there's nothing to stop; the to-do stays.
     case "stop": return answer(todos.get(id));
     case "share":
-      if (!shared) return json(res, 404, { error: "not found" });
       if (typeof b.on !== "boolean") throw new HttpError(400, "Sharing a to-do needs on: true or false.");
+      // Off is always taken, or what's changed next could still cross one day.
+      if (!b.on && !shared) takeOff(store.db, id);
+      if (!b.on && (!shared || !todos.get(id))) return answer(todos.get(id));
+      if (!shared) return json(res, 404, { error: "not found" });
       return answer(shared.share(id, b.on, typeof b.clientId === "string" ? b.clientId : undefined));
   }
 }

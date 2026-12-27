@@ -135,7 +135,7 @@ export type Mirrored = { title?: string; notes?: string | null; due?: string | n
 export class Todos {
   db: DatabaseSync;
   /** Where the phone last said it was, since this server started: a day that comes from another list pings by it. */
-  private here?: Zone;
+  here?: Zone;
   /** Words for one that's on someone else's list too (shared.ts). */
   sharedWith: (id: string) => string | undefined = () => undefined;
 
@@ -298,7 +298,7 @@ export class Todos {
    */
   private restore(id: string, from: Row, to: Row, zone?: Zone) {
     const now = this.kept(id)!, shared = this.sharedWith(id);
-    const groups = touched(from, to).filter(([first]) => !shared || now[first] === from[first]);
+    const groups = touched(from, to).filter(([first]) => !shared || (now[first] === from[first] && (first !== "due" || now.due?.length === 10 || now.ping_at === from.ping_at)));
     for (const k of groups.flat()) this.db.prepare(`update todos set ${k} = ? where id = ?`).run(to[k] ?? null, id);
     if (!groups.some((group) => group[0] !== "title")) return;
     if (zone?.given) this.morning(id, zone);

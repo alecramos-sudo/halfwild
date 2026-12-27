@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, makeHome, sleep, startIn, type Running } from "./helpers.ts";
-import { Shared } from "../shared.ts";
+import { Shared, takeOff } from "../shared.ts";
 import { Todos, todoTools, typedId } from "../todos.ts";
 import { runTool } from "../agents/tool-server.ts";
 import { Zone } from "../zone.ts";
@@ -197,6 +197,52 @@ test("a long title of emoji, and long notes, cross whole", async () => {
   assert.throws(() => a.shared.share(long.id, true), /too long to share/);
 });
 
+test("notes that grow too long stay here, and everything else about it still crosses, Off too", async () => {
+  const { a, b, cross, at } = pair(), id = add(a, "Plan", { notes: "short" });
+  await cross();
+  a.todos.patch(id, { notes: "n".repeat(310_000), title: "Plan B" });
+  await cross();
+  assert.deepEqual([b.todos.kept(id)!.title, b.todos.kept(id)!.notes, a.todos.kept(id)!.notes.length], ["Plan B", "short", 310_000]);
+  a.todos.patch(id, { notes: "short again" });
+  await cross();
+  assert.equal(b.todos.kept(id)!.notes, "short again");
+  a.todos.patch(id, { notes: "n".repeat(310_000) });
+  a.shared.share(id, false);
+  await cross();
+  b.todos.done(id);
+  await cross();
+  assert.deepEqual([at(a, id)![1], (b.todos.json(b.todos.kept(id)!) as any).shared], ["open", undefined]);
+});
+
+test("taken off while there's no peer, what's written after stays home when there is one again", async () => {
+  const { a, b, cross } = pair(), id = add(a, "Gift");
+  await cross();
+  takeOff(a.todos.db, id);
+  a.todos.patch(id, { title: "Gift for Sam" });
+  await cross();
+  assert.equal(b.todos.kept(id)!.title, "Gift");
+  assert.equal((b.todos.json(b.todos.kept(id)!) as any).shared, undefined);
+  takeOff(new DatabaseSync(":memory:"), id);
+});
+
+test("both share it again at once: one of the two versions wins, whole", async () => {
+  for (let i = 0; i < 12; i++) {
+    const { a, b, cross, same } = pair(), id = add(a, "Start");
+    await cross();
+    for (const [s, who] of [[a, "A"], [b, "B"]] as const) {
+      s.shared.share(id, false);
+      s.todos.patch(id, { title: who });
+      s.shared.share(id, true);
+      s.todos.patch(id, { notes: `${who}'s notes` });
+      if (who === "A") { s.todos.patch(id, { title: "A" }); (s.shared as any).look(id); s.todos.patch(id, { notes: "A's notes, longer" }); }
+    }
+    await cross();
+    same(id);
+    const { title, notes } = a.todos.kept(id)!;
+    assert.deepEqual([notes, b.todos.kept(id)!.notes], Array(2).fill(title === "A" ? "A's notes, longer" : "B's notes"));
+  }
+});
+
 test("sharing again wins over anything the other side changed before it heard", async () => {
   const { a, b, cross, at, same } = pair(), id = add(a, "Start");
   await cross();
@@ -232,6 +278,14 @@ test("a tap that's sent again after its answer got lost doesn't share it again",
   a.shared.share(id, true, "tap-1");
   await cross();
   assert.equal(b.todos.kept(id)!.notes, null);
+  // An older one than the last, too.
+  a.shared.share(id, true, "tap-4");
+  a.shared.share(id, false, "tap-5");
+  a.todos.patch(id, { notes: "only mine again" });
+  for (const tap of ["tap-1", "tap-4"]) a.shared.share(id, true, tap);
+  await cross();
+  assert.equal((a.todos.json(a.todos.kept(id)!) as any).shared, undefined);
+  a.todos.patch(id, { notes: "only mine now" });
   a.shared.share(id, true, "tap-3");
   await cross();
   assert.equal(b.todos.kept(id)!.notes, "only mine now");
@@ -275,4 +329,38 @@ test("Undo and Redo on a card leave what the other person changed since, and sti
   await cross();
   assert.deepEqual([at(b, id)![0], at(b, id)![1]], ["Third", "open"]);
   same(id);
+});
+
+test("Undo leaves the other person's newer time, even in the same minute", async () => {
+  const { a, b, cross } = pair(), id = add(a, "Call");
+  await cross();
+  a.todos.change(id, "move", { due: "2030-01-01T11:00:12Z" });
+  await cross();
+  b.todos.patch(id, { due: "2030-01-01T11:00:49Z" });
+  await cross();
+  a.todos.update({ type: "reminder-update", action: "move", id, due: "2030-01-01T11:00:12Z" }, "undo");
+  await cross();
+  assert.deepEqual([a, b].map((s) => s.todos.kept(id)!.ping_at), Array(2).fill("2030-01-01T11:00:49.000Z"));
+});
+
+test("whatever the two of them do, in any order, it settles, and what's shared is the same on both", async () => {
+  let seed = 20_261_227;
+  const pick = (n: number) => { seed = (seed * 48_271) % 2_147_483_647; return seed % n; };
+  for (let history = 0; history < 150; history++) {
+    const { a, b, cross, carry, same } = pair(), id = add(a, "Start");
+    await cross();
+    for (let step = 0; step < 25; step++) {
+      const [s, to] = pick(2) ? [a, b] : [b, a], { todos, shared } = s, open = todos.get(id);
+      const does = [
+        () => open && todos.patch(id, { title: `T${step}` }), () => open && todos.patch(id, { notes: `N${step}` }), () => open && todos.patch(id, { due: `2030-01-${10 + pick(20)}` }),
+        () => open && todos.patch(id, { due: `2030-01-10T10:0${pick(10)}:3${pick(10)}Z` }), () => open && todos.done(id), () => todos.reopen(id, null), () => open && todos.letgo(id), () => todos.remove(id),
+        () => open && shared.share(id, false, `t${pick(6)}`), () => open && shared.share(id, true), () => carry(s, to), () => carry(s, to, true), () => cross(),
+      ];
+      await does[pick(does.length)]();
+    }
+    await cross();
+    const on = [a, b].map((s) => Boolean(s.todos.sharedWith(id)));
+    assert.equal(on[0], on[1], `history ${history}`);
+    if (on[0]) { same(id); assert.equal(a.todos.kept(id)!.notes, b.todos.kept(id)!.notes, `history ${history}`); }
+  }
 });

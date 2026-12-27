@@ -4,10 +4,12 @@
 // Each server has the whole to-do, so either works while the other is down. What crosses is its words,
 // notes, time and state, each with a stamp: how many changes the to-do had had, and whose server made this
 // one. The higher stamp wins, field by field, on both sides alike, so one person's new time and the
-// other's Done both stay. Sharing it starts a new round of the count, above anything from before. Nothing in todos.ts says when something changed: a clock here looks at the shared
+// other's Done both stay. Sharing it starts a new round of the count, above anything from
+// before and unlike anyone else's, so of two rounds begun at once one wins whole. Nothing in todos.ts says when something changed: a clock here looks at the shared
 // ones every few seconds and stamps what's different.
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { AgentTool } from "./agents/agent.ts";
 import type { Peer } from "./handoffs.ts";
@@ -25,26 +27,48 @@ type Fields = Record<Field, Said>;
 
 const STATES = ["open", "done", "letgo", "removed"];
 const BATCH = 10, LONGEST_WAIT = 60_000, ROUND = 1_000_000;
-/** The most one may be on the way across, bytes. */
-const MOST = 300_000;
+/** The most one of its fields may be to cross, bytes. */
+const MOST = 200_000;
 /** A call's whole body, bytes. */
 export const SHARED_LIMIT = 4 * 1024 * 1024;
 
 const later = (a: Stamp, b: Stamp) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
 /** The same words for the same thing, so two of them can be compared. */
 const written = (fields: Fields) => JSON.stringify(Object.fromEntries(FIELDS.map((f) => [f, { v: fields[f].v, at: fields[f].at }])));
-const fits = (written: string) => Buffer.byteLength(written) <= MOST;
+const fits = (v: Said["v"]) => typeof v !== "string" || Buffer.byteLength(v) <= MOST;
+/** The highest count in it. */
+const last = (fields?: Fields) => Math.max(0, ...FIELDS.map((f) => fields?.[f].at[0] ?? 0));
+/** A round of its own: the next one, and which of the many there could be of it. */
+const round = (count: number) => ((Math.floor(count / ROUND / ROUND) + 1) * ROUND + randomInt(ROUND)) * ROUND;
 /** What crosses of a to-do, a time as the very moment it pings. Why it matters, its next step and the thread it's from stay home. */
 const view = (row: Row): Record<Exclude<Field, "on">, string | null> => ({
   title: row.title, notes: row.notes || null, due: row.due?.length > 10 ? new Date(row.ping_at ?? row.due).toISOString() : row.due, state: row.state,
 });
 
+/** Makes the tables when they aren't there, and answers this server's own mark in a stamp. */
+function siteIn(db: DatabaseSync): string {
+  db.exec(`create table if not exists shared_todos (id text primary key, to_peer text not null, fields text not null, sent text not null default '');
+    create table if not exists shared_taps (tap text primary key);
+    create table if not exists shared_site (site text not null)`);
+  db.prepare(`insert into shared_site select ? where not exists (select 1 from shared_site)`).run(randomBytes(8).toString("hex"));
+  return (db.prepare(`select site from shared_site`).get() as Row).site;
+}
+
+/** Off with no peer there now: the other side hears it once there is one, before anything changed since. */
+export function takeOff(db: DatabaseSync, id: string) {
+  const site = siteIn(db), row = db.prepare(`select fields from shared_todos where id = ?`).get(id) as Row | undefined;
+  if (!row) return;
+  const fields: Fields = JSON.parse(row.fields);
+  db.prepare(`update shared_todos set fields = ? where id = ?`).run(written({ ...fields, on: { v: false, at: [last(fields) + 1, site] } }), id);
+}
+
 export class Shared implements Kit {
   private todos: Todos;
   private peer: Peer;
   private changed: () => void;
-  /** This server's own mark in a stamp. */
   private site: string;
+  /** Those with something too long to cross, so the log says it once. */
+  private long = new Set<string>();
   /** Who it's shared with. A new token is someone else, and what was shared before stays between those two. */
   private to: string;
   private going?: Promise<void>;
@@ -57,10 +81,7 @@ export class Shared implements Kit {
     this.peer = peer;
     this.changed = changed;
     this.to = createHash("sha256").update(peer.token).digest("hex").slice(0, 16);
-    todos.db.exec(`create table if not exists shared_todos (id text primary key, to_peer text not null, fields text not null, sent text not null default '', op text);
-      create table if not exists shared_site (site text not null)`);
-    todos.db.prepare(`insert into shared_site select ? where not exists (select 1 from shared_site)`).run(randomBytes(8).toString("hex"));
-    this.site = (todos.db.prepare(`select site from shared_site`).get() as Row).site;
+    this.site = siteIn(todos.db);
     todos.sharedWith = (id) => (this.fields(id)?.on.v ? `Shared with ${peer.name}` : undefined);
   }
 
@@ -80,8 +101,7 @@ export class Shared implements Kit {
 
   /** Stamps what's different from what was last said, or everything, in a new round, with `all`. */
   private stamp(fields: Fields | undefined, now: Partial<Record<Field, Said["v"]>>, all = false): Fields {
-    const last = Math.max(0, ...FIELDS.map((f) => fields?.[f].at[0] ?? 0)), next = { ...fields } as Fields;
-    const count = all ? (Math.floor(last / ROUND) + 1) * ROUND : last + 1;
+    const next = { ...fields } as Fields, count = all ? round(last(fields)) : last(fields) + 1;
     for (const f of FIELDS) if (f in now && (all || !fields || fields[f].v !== now[f])) next[f] = { v: now[f]!, at: [count, this.site] };
     return next;
   }
@@ -90,26 +110,29 @@ export class Shared implements Kit {
   private look(id: string): Fields | undefined {
     const fields = this.fields(id), row = fields?.on.v && this.todos.kept(id);
     if (!fields || !row) return fields;
-    const next = this.stamp(fields, view(row));
+    // What's too long to cross stays here, and the other list keeps what it had. The rest goes on.
+    const now = Object.fromEntries(Object.entries(view(row)).filter(([, v]) => fits(v)));
+    if (Object.keys(now).length === FIELDS.length - 1) this.long.delete(id);
+    else if (!this.long.has(id)) { this.long.add(id); logError(`A shared to-do has notes too long to cross to ${this.peer.name}, so those stay here.`); }
+    const next = this.stamp(fields, now);
     if (written(next) !== written(fields)) this.keep(id, next);
     return next;
   }
 
   /**
-   * On both lists, or no longer: then each keeps their own copy, and a change stays on its own side. `op` is
-   * the tap it came from: the phone sends it again when the answer got lost, and what's happened since stands.
+   * On both lists, or no longer: then each keeps their own copy, and a change stays on its own side. `tap` is
+   * the one it came from: the phone sends it again when the answer got lost, and what's happened since stands.
    */
-  share(id: string, on: boolean, op?: string): Row {
+  share(id: string, on: boolean, tap?: string): Row {
     const row = this.todos.get(id), { db } = this.todos;
     if (!row) throw new TodoError(404, "That to-do isn't on the server.");
-    if (op && (db.prepare(`select op from shared_todos where id = ?`).get(id) as Row | undefined)?.op === op) return row;
-    const had = this.look(id);
-    if (Boolean(had?.on.v) !== on) {
-      const next = on ? this.stamp(had, { on, ...view(row) }, true) : this.stamp(had, { on });
-      if (on && !fits(written(next))) throw new TodoError(400, "That to-do's notes are too long to share.");
-      this.keep(id, next);
-    }
-    if (op) db.prepare(`update shared_todos set op = ? where id = ?`).run(op, id);
+    if (on && !Object.values(view(row)).every(fits)) throw new TodoError(400, "That to-do's notes are too long to share.");
+    db.exec("begin");
+    try {
+      const again = tap && !db.prepare(`insert or ignore into shared_taps values (?)`).run(tap).changes, had = this.look(id);
+      if (!again && Boolean(had?.on.v) !== on) this.keep(id, on ? this.stamp(had, { on, ...view(row) }, true) : this.stamp(had, { on }));
+      db.exec("commit");
+    } catch (err) { db.exec("rollback"); throw err; }
     this.next = 0;
     void this.deliver().catch(logError);
     return row;
@@ -127,9 +150,7 @@ export class Shared implements Kit {
     for (const { id } of db.prepare(`select id from shared_todos where to_peer = ?`).all(this.to) as Row[]) this.look(id);
     // A wait longer than any there is means the clock was set back.
     if (now < this.next && this.next - now <= LONGEST_WAIT) return;
-    const waiting = db.prepare(`select id, fields from shared_todos where to_peer = ? and sent <> fields order by rowid`).all(this.to) as Row[];
-    const due = waiting.filter((r) => fits(r.fields));
-    for (const r of waiting) if (!fits(r.fields)) { logError(`A shared to-do's notes got too long to cross to ${this.peer.name}, so that change stays here.`); this.sent(r.id, r.fields); }
+    const due = db.prepare(`select id, fields from shared_todos where to_peer = ? and sent <> fields order by rowid`).all(this.to) as Row[];
     for (let i = 0; i < due.length; i += BATCH) {
       const batch = due.slice(i, i + BATCH);
       const status = await fetch(`${this.peer.url}/app/v1/shared-todos`, {
@@ -224,7 +245,7 @@ function read(sent: any): Fields | undefined {
     due: (v) => { try { return v === null || (typeof v === "string" && (v.length > 10 ? readDue(v).pingAt.toISOString() : readDue(v).due) === v); } catch { return false; } },
     state: (v) => STATES.includes(v),
   };
-  const stamped = ([count, site]: any) => Number.isInteger(count) && count > 0 && count < 1e15 && /^[0-9a-f]{16}$/.test(site);
+  const stamped = ([count, site]: any) => Number.isInteger(count) && count > 0 && Number.isSafeInteger(count) && /^[0-9a-f]{16}$/.test(site);
   try { return FIELDS.every((f) => good[f](fields[f].v) && stamped(fields[f].at)) ? fields : undefined; } catch { return undefined; }
 }
 
