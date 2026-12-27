@@ -160,14 +160,15 @@ enum ReminderHandover {
 
     /// Whether the server took it. A remove the server doesn't know the id for has nothing left to
     /// undo; a change to a to-do the server doesn't know is let go, and the list is fetched again.
-    /// A new one the server has no route for (an older server) waits.
+    /// A new one the server has no route for (an older server) waits. So does taking one off the other
+    /// person's list, with every later change to it behind it: those are meant for one list alone.
     private static func send(_ item: Pending, client: any BrainClient) async -> Sent {
         do {
             return .taken(try await item.change.send(item.id, client: client))
         } catch BrainError.notFound {
             switch item.change {
             case .remove: return .taken(nil)
-            case .create: return .waiting
+            case .create, .share(nil, _): return .waiting
             default: return .dropped
             }
         } catch BrainError.server(let status, _) where status == 400 || status == 409 {
@@ -181,7 +182,7 @@ enum ReminderHandover {
 }
 
 extension TodoChange: Codable {
-    private enum Keys: String, CodingKey { case kind, clientId, title, due, at, moment, nextStep }
+    private enum Keys: String, CodingKey { case kind, clientId, title, due, at, moment, nextStep, shared, tap }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -197,6 +198,10 @@ extension TodoChange: Codable {
         case "reopen": self = .reopen(moment)
         case "letgo": self = .letgo
         case "patch":
+            if let tap = try c.decodeIfPresent(String.self, forKey: .tap) {
+                self = .share(try c.decodeIfPresent(String.self, forKey: .shared), tap: tap)
+                return
+            }
             self = .patch(title: try c.decodeIfPresent(String.self, forKey: .title), due: try c.decodeIfPresent(String.self, forKey: .due),
                           nextStep: try c.decodeIfPresent(String.self, forKey: .nextStep))
         case "remove": self = .remove
@@ -231,6 +236,12 @@ extension TodoChange: Codable {
             try c.encodeIfPresent(nextStep, forKey: .nextStep)
         case .remove: try c.encode("remove", forKey: .kind)
         case .stop: try c.encode("stop", forKey: .kind)
+        case .share(let words, let tap):
+            // As a patch that changes nothing: an app from before sharing, put back on the phone, throws
+            // away the whole outbox over a kind it doesn't know.
+            try c.encode("patch", forKey: .kind)
+            try c.encodeIfPresent(words, forKey: .shared)
+            try c.encode(tap, forKey: .tap)
         }
     }
 }

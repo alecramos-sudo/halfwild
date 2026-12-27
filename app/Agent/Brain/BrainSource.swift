@@ -48,6 +48,7 @@ struct UnpairedBrainClient: BrainClient {
     func createReminder(clientId: String, title: String, due: String?, notes: String?) async throws -> AgentReminder? { throw BrainError.notPaired }
     func reopenReminder(id: String, moment: ReminderMoment?) async throws -> AgentReminder? { throw BrainError.notPaired }
     func letGoReminder(id: String) async throws -> AgentReminder? { throw BrainError.notPaired }
+    func shareReminder(id: String, on: Bool, clientId: String) async throws -> AgentReminder? { throw BrainError.notPaired }
     func patchReminder(id: String, title: String?, notes: String?, nextStep: String?, due: String?) async throws
         -> AgentReminder? { throw BrainError.notPaired }
     func reminderUpdate(card: Card.ReminderUpdate, op: TodoUpdateOp) async throws -> TodoUpdateAnswer { throw BrainError.notPaired }

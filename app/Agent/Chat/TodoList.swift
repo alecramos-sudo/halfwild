@@ -573,9 +573,10 @@ struct TodoRow: View {
     /// "Heard you". With no why, the origin's words take its place.
     @ViewBuilder private var why: some View {
         let caught = item.agent?.caught == true
-        let reason = item.agent?.why ?? (TodoAge.shows ? item.agent?.origin?.label : nil)
+        // Whose list it's on too takes the place of where it came from, never of why.
+        let reason = item.agent?.why ?? (TodoAge.shows && item.agent?.shared == nil ? item.agent?.origin?.label : nil)
         // Under Later the day goes first on this line: beside the words it crowds them.
-        let line = [group == .later ? slotWords : nil, reason].compactMap { $0 }.joined(separator: ", ")
+        let line = [group == .later ? slotWords : nil, item.agent?.shared, reason].compactMap { $0 }.joined(separator: ", ")
         if !line.isEmpty {
             OpeningText(lines: 2, open: opened, cut: marksCut("why")) {
                 Group {

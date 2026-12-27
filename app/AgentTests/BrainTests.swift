@@ -190,7 +190,7 @@ struct FeaturesTests {
 
     /// A server from before them sends no list, and never meets them.
     @Test func handOffsAndSwitchingShowOnlyWhenListed() {
-        for name in [Features.Name.handoffs, .agents] {
+        for name in [Features.Name.handoffs, .todosShare, .agents] {
             #expect(!Features.unknown.has(name) && !Features(listed: ["todos"]).has(name))
             #expect(Features(listed: [name.rawValue]).has(name))
         }

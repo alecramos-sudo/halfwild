@@ -38,6 +38,48 @@ struct TwoPeopleTests {
         #expect(await client.sent.isEmpty && model.currentThreadID != "t_fence")
     }
 
+    /// Kept on the phone like any other change, so it has to come back from there as it was.
+    @Test func sharingATodoShowsAtOnceAndReachesTheServer() async throws {
+        let milk = AgentReminder(id: "t-0123456789ab", title: "Buy milk")
+        for change in [TodoChange.share("Shared with Sam", tap: "1"), .share(nil, tap: "2")] {
+            let kept = try JSONEncoder().encode(change)
+            #expect(try JSONDecoder().decode(TodoChange.self, from: kept) == change)
+            // An app from before this reads it as a change it knows, that changes nothing.
+            #expect(try #require(JSONSerialization.jsonObject(with: kept) as? [String: Any])["kind"] as? String == "patch")
+        }
+        let on = TodoChange.share("Shared with Sam", tap: "1").apply(milk.id, to: [milk])
+        #expect(on.map(\.shared) == ["Shared with Sam"])
+        #expect(TodoChange.share(nil, tap: "2").apply(milk.id, to: on).map(\.shared) == [nil])
+        let client = StandInClient()
+        await client.set(peer: "Sam")
+        await client.set(features: ["todos.share"])
+        await client.set(todos: [milk])
+        #expect(try await TodoChange.share("Shared with Sam", tap: "1").send(milk.id, client: client)?.shared == "Shared with Sam")
+        #expect(try await TodoChange.share(nil, tap: "2").send(milk.id, client: client)?.shared == nil)
+        #expect(await client.log == ["share t-0123456789ab true", "share t-0123456789ab false"])
+    }
+
+    /// Dropped, the words written next would still cross once the server could share again.
+    @Test func takingOneOffTheOtherListWaitsForAServerThatCan() async {
+        let suite = "two-people-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        await ReminderHandover.$suite.withValue(suite) {
+            let client = StandInClient(), rename = TodoChange.patch(title: "Only mine", due: nil)
+            await client.set(todos: [AgentReminder(id: "t-1", title: "Milk", shared: "Shared with Sam")])
+            ReminderHandover.hold(.init(id: "t-1", change: .share("Shared with Sam", tap: "1")))
+            ReminderHandover.hold(.init(id: "t-1", change: .share(nil, tap: "2")))
+            ReminderHandover.hold(.init(id: "t-1", change: rename))
+            await ReminderHandover.flush(client: client)
+            #expect(ReminderHandover.pending.map(\.change) == [.share(nil, tap: "2"), rename])
+        }
+    }
+
+    @Test func aSharedTodoIsReadFromTheServerAndKept() throws {
+        let row = try JSONDecoder.brain.decode(AgentReminder.self, from: Data(#"{"id": "t-1", "title": "Milk", "shared": "Shared with Sam"}"#.utf8))
+        #expect(row.shared == "Shared with Sam")
+        #expect(try JSONDecoder.brain.decode(AgentReminder.self, from: JSONEncoder.brain.encode(row)).shared == "Shared with Sam")
+    }
+
     @Test func anotherAgentAnswersOnceTheMacSaysSo() async {
         let client = StandInClient()
         await client.set(agents: two)

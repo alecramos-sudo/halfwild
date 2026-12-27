@@ -37,7 +37,7 @@ enum FixtureReminders {
                               later: later),
             AgentReminder(id: "r_soil", title: "Pick up two bags of potting soil",
                               moment: .time(day(1, 16)),
-                              why: "The fall bulbs arrive Thursday",
+                              why: "The fall bulbs arrive Thursday", shared: "Shared with \(FixtureBrainClient.peer.name)",
                               at: now.addingTimeInterval(-20 * 3600), origin: messages, firstSeen: now.addingTimeInterval(-20 * 3600),
                               later: later),
             AgentReminder(id: "r_porch", title: "Fix the porch light", moment: .time(day(2, 10)),
@@ -142,6 +142,11 @@ extension FixtureBrainClient {
     func letGoReminder(id: String) async throws -> AgentReminder? {
         try await pause(0.2)
         return try changeReminder(id) { $0.state = .letgo; $0.acting = false }
+    }
+
+    func shareReminder(id: String, on: Bool, clientId: String) async throws -> AgentReminder? {
+        try await pause(0.2)
+        return try changeReminder(id) { $0.shared = on ? "Shared with \(Self.peer.name)" : nil }
     }
 
     func patchReminder(id: String, title: String?, notes: String?, nextStep: String?, due: String?) async throws

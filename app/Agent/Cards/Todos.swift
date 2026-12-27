@@ -239,6 +239,9 @@ enum TodoChange: Hashable, Sendable {
     case remove
     /// The agent stops doing it itself; the to-do stays.
     case stop
+    /// On the other person's list too, with the words that say so until the server has its own; nil, on yours alone.
+    /// `tap` is its own, so one sent again after its answer got lost undoes nothing that came since.
+    case share(String?, tap: String)
 
     /// The row this change is about: a created one's id is worked out as the server works it out.
     func id(for given: String) -> String {
@@ -290,6 +293,8 @@ enum TodoChange: Hashable, Sendable {
             }
         case .stop:
             row.acting = false
+        case .share(let words, _):
+            row.shared = words
         }
         list[index] = row
         return list
@@ -304,6 +309,7 @@ enum TodoChange: Hashable, Sendable {
         case .later(let moment): return try await client.reminderLater(id: id, moment: moment)
         case .reopen(let moment): return try await client.reopenReminder(id: id, moment: moment)
         case .letgo: return try await client.letGoReminder(id: id)
+        case .share(let words, let tap): return try await client.shareReminder(id: id, on: words != nil, clientId: tap)
         case .patch(let title, let due, let nextStep):
             return try await client.patchReminder(id: id, title: title, notes: nil, nextStep: nextStep, due: due)
         case .remove:

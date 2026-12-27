@@ -88,6 +88,8 @@ protocol BrainClient: Sendable {
     func reopenReminder(id: String, moment: ReminderMoment?) async throws -> AgentReminder?
     /// Let go (POST reminders/:id/letgo): never listed again.
     func letGoReminder(id: String) async throws -> AgentReminder?
+    /// On the other person's list too, or on yours alone again (POST reminders/:id/share {on, clientId}).
+    func shareReminder(id: String, on: Bool, clientId: String) async throws -> AgentReminder?
     /// New words, a note, a next step or a new time (PATCH reminders/:id); only what's set is sent.
     func patchReminder(id: String, title: String?, notes: String?, nextStep: String?, due: String?) async throws
         -> AgentReminder?
@@ -119,6 +121,7 @@ extension BrainClient {
     func createReminder(clientId: String, title: String, due: String?, notes: String?) async throws -> AgentReminder? { throw BrainError.notFound }
     func reopenReminder(id: String, moment: ReminderMoment?) async throws -> AgentReminder? { throw BrainError.notFound }
     func letGoReminder(id: String) async throws -> AgentReminder? { throw BrainError.notFound }
+    func shareReminder(id: String, on: Bool, clientId: String) async throws -> AgentReminder? { throw BrainError.notFound }
     func patchReminder(id: String, title: String?, notes: String?, nextStep: String?, due: String?) async throws
         -> AgentReminder? { throw BrainError.notFound }
     func reminderUpdate(card: Card.ReminderUpdate, op: TodoUpdateOp) async throws -> TodoUpdateAnswer { throw BrainError.notFound }

@@ -114,7 +114,7 @@ export function stillAhead(moment: any, now = new Date(), zone = new Zone()): an
 // MARK: The list
 
 /** The most of a to-do's words that's kept. */
-const TITLE_LIMIT = 300;
+export const TITLE_LIMIT = 300;
 
 /** What a reminder-update card does to a to-do. */
 export type Action = "complete" | "move" | "rename" | "letgo";
@@ -129,8 +129,15 @@ const GROUPS = [["title"], ["state", "done_at"], ["due", "ping_at", "pinged"]];
 const SNAPSHOT = GROUPS.flat();
 const touched = (before: Row, after: Row) => GROUPS.filter(([first]) => before[first] !== after[first] || (first === "due" && before.ping_at !== after.ping_at));
 
+/** What another person's server may say of a to-do that's on both lists (shared.ts). */
+export type Mirrored = { title?: string; notes?: string | null; due?: string | null; state?: "open" | "done" | "letgo" | "removed" };
+
 export class Todos {
   db: DatabaseSync;
+  /** Where the phone last said it was, since this server started: a day that comes from another list pings by it. */
+  here?: Zone;
+  /** Words for one that's on someone else's list too (shared.ts). */
+  sharedWith: (id: string) => string | undefined = () => undefined;
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -143,7 +150,7 @@ export class Todos {
   }
 
   /** Any to-do kept under that id, one that was taken back too. */
-  private kept(id: string): Row | undefined {
+  kept(id: string): Row | undefined {
     return this.db.prepare(`select * from todos where id = ?`).get(id) as Row | undefined;
   }
 
@@ -168,13 +175,14 @@ export class Todos {
 
   /** A to-do as the app reads it (CONTRACT.md, To-dos). */
   json(r: Row, now = new Date()) {
-    const timed = typeof r.due === "string" && r.due.length > 10;
+    const timed = typeof r.due === "string" && r.due.length > 10, shared = this.sharedWith(r.id);
     return {
       id: r.id, title: r.title, state: r.state,
       ...(r.due ? { due: r.due } : {}),
       ...(timed ? { moment: { kind: "time", at: r.due } } : {}),
       ...(r.notes ? { notes: r.notes } : {}),
       ...(r.why ? { why: r.why } : {}),
+      ...(shared ? { shared } : {}),
       ...(r.next_step ? { nextStep: r.next_step } : {}),
       ...(r.thread_id ? { threadId: r.thread_id } : {}),
       ...(r.origin ? { origin: JSON.parse(r.origin) } : {}),
@@ -263,6 +271,19 @@ export class Todos {
     return this.get(id)!;
   }
 
+  /** Makes a to-do say what the other person's server says of it, or adds it. Its ping is this list's own. */
+  mirror(id: string, p: Mirrored, origin: object) {
+    if (!this.kept(id)) this.create({ id, title: p.title!, origin });
+    const had = this.kept(id)!, set = (column: string, value: string | null) => this.db.prepare(`update todos set ${column} = ? where id = ?`).run(value, id);
+    if (p.title !== undefined) set("title", p.title);
+    if (p.notes !== undefined) set("notes", p.notes);
+    if (p.due !== undefined) this.setTime(id, p.due ? readDue(p.due, this.here) : null);
+    if (p.state === undefined || p.state === had.state) return;
+    set("state", p.state);
+    set("done_at", p.state === "done" ? new Date().toISOString() : null);
+    if (p.state === "open") this.letPass(id);
+  }
+
   // MARK: Changes the agent made (reminder-update cards)
 
   private snapshot(id: string): Row {
@@ -272,10 +293,12 @@ export class Todos {
 
   /**
    * Takes what a change touched from one side of it to the other. A time that has passed doesn't ping over it,
-   * and a day's to-do pings by the clock where the person is now, wherever the change was made.
+   * and a day's to-do pings by the clock where the person is now, wherever the change was made. On two lists,
+   * what the other person changed since stays as they left it.
    */
   private restore(id: string, from: Row, to: Row, zone?: Zone) {
-    const groups = touched(from, to);
+    const now = this.kept(id)!, shared = this.sharedWith(id);
+    const groups = touched(from, to).filter(([first]) => !shared || (now[first] === from[first] && (first !== "due" || now.due?.length === 10 || now.ping_at === from.ping_at)));
     for (const k of groups.flat()) this.db.prepare(`update todos set ${k} = ? where id = ?`).run(to[k] ?? null, id);
     if (!groups.some((group) => group[0] !== "title")) return;
     if (zone?.given) this.morning(id, zone);
@@ -348,9 +371,10 @@ export class Todos {
 
   /**
    * The person is in this zone now: a to-do for a day, still to ping, does at 9 in the morning there.
-   * When that has passed there it pings at once. Only the moments are kept, never the zone.
+   * When that has passed there it pings at once. Only the moments are kept in data.db, never the zone.
    */
   mornings(zone: Zone, now = new Date()) {
+    this.here = zone;
     const days = this.db.prepare(`select id from todos where pinged = 0 and length(due) = 10 and ping_at > ?`).all(now.toISOString()) as Row[];
     for (const { id } of days) this.morning(id, zone);
   }
@@ -469,7 +493,8 @@ export function todoTools(todos: Todos, ctx: TodoContext): AgentTool[] {
     return typedId(`${ctx.turnId}|${words}${nth ? `|${nth}` : ""}`);
   };
   const zone = ctx.zone ?? new Zone();
-  const line = (r: Row) => `${r.id}: ${r.title}${r.due ? ` (due ${dueIn(r.due, zone)})` : ""}${r.state === "done" ? " [done]" : ""}`;
+  const note = (r: Row) => { const shared = todos.sharedWith(r.id); return shared ? ` [${shared.toLowerCase().slice(0, 7)}${shared.slice(7)}]` : ""; };
+  const line = (r: Row) => `${r.id}: ${r.title}${r.due ? ` (due ${dueIn(r.due, zone)})` : ""}${r.state === "done" ? " [done]" : ""}${note(r)}`;
   /** After a new time: the agent would promise a ping that can't come. */
   const noPing = (r: Row) => (r.state === "open" && r.ping_at && Date.parse(r.ping_at) <= Date.now()
     ? "\nIt won't ping, because that time has passed. For a reminder, set a time still ahead." : "");

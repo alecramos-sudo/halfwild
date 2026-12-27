@@ -306,6 +306,11 @@ struct LiveBrainClient: BrainClient {
         try await postReminder(id, "letgo", body: [String: String]())
     }
 
+    func shareReminder(id: String, on: Bool, clientId: String) async throws -> AgentReminder? {
+        struct Body: Encodable { let on: Bool, clientId: String }
+        return try await postReminder(id, "share", body: Body(on: on, clientId: clientId))
+    }
+
     func patchReminder(id: String, title: String?, notes: String?, nextStep: String?, due: String?) async throws
         -> AgentReminder? {
         struct Body: Encodable {

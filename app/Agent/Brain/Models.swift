@@ -803,6 +803,8 @@ struct AgentReminder: Identifiable, Hashable, Sendable {
     var notes: String? = nil
     var moment: ReminderMoment? = nil
     var why: String? = nil
+    /// On someone else's list too, in the server's words: "Shared with Sam".
+    var shared: String? = nil
     var caught = false
     var acting = false
     var threadId: String? = nil
@@ -827,7 +829,7 @@ struct AgentReminder: Identifiable, Hashable, Sendable {
 
 extension AgentReminder: Codable {
     private enum Keys: String, CodingKey {
-        case id, title, due, notes, moment, why, caught, acting, threadId, actingThreadId
+        case id, title, due, notes, moment, why, shared, caught, acting, threadId, actingThreadId
         case state, group, dueLabel, at, doneAt
         case origin, firstSeen, nextStep, tried, raised, later
     }
@@ -857,6 +859,7 @@ extension AgentReminder: Codable {
         notes = string(.notes)
         moment = try? c.decodeIfPresent(ReminderMoment.self, forKey: .moment)
         why = string(.why)
+        shared = string(.shared)
         caught = (try? c.decodeIfPresent(Bool.self, forKey: .caught)) ?? false
         acting = (try? c.decodeIfPresent(Bool.self, forKey: .acting)) ?? false
         // A Bool from the server; 1 or 0 read the same.
@@ -892,6 +895,7 @@ extension AgentReminder: Codable {
         try c.encodeIfPresent(notes, forKey: .notes)
         try c.encodeIfPresent(moment, forKey: .moment)
         try c.encodeIfPresent(why, forKey: .why)
+        try c.encodeIfPresent(shared, forKey: .shared)
         try c.encode(caught, forKey: .caught)
         try c.encode(acting, forKey: .acting)
         try c.encodeIfPresent(threadId, forKey: .threadId)

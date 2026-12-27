@@ -81,6 +81,7 @@ halfwild://pair?host=sams-macbook-air.tail1234.ts.net&code=<code>
 | `move` | Moving messages to another thread, one or several (Message actions). |
 | `followUp` | Follow-ups on a message (Message actions). |
 | `handoffs` | Handing work to the other person on this Mac (Hand-offs). Only when it's listed. |
+| `todos.share` | To-dos on both people's lists (Shared to-dos). Only when it's listed. |
 | `agents` | Picking who answers (Who answers). Only when it's listed. |
 | `messageActions` | The older name for those four together, from before they were split. See Message actions, Older apps. |
 
@@ -672,6 +673,7 @@ Only `id` and `title` are required, and a row your server gets wrong drops alone
 | `moment` | When it comes up: `{"kind": "time", "at"}`. `at` may be ISO with an offset, or local time without one (`2026-11-12T09:00`). |
 | `due`, `dueLabel` | `due` is local time, or a bare date for the whole day. `dueLabel` is your words for the moment. |
 | `notes`, `why`, `nextStep` | Free words. `nextStep` is the smallest next step. |
+| `shared` | Optional. It's on someone else's list too, in words: `Shared with Sam`. See Shared to-dos. |
 | `caught` | Optional, `true` or `false`. Your server added it from something the person said, without being asked; the app marks it "Heard you" and its Undo calls `remove`. The starter never sets it. |
 | `acting`, `actingThreadId` | Optional. `acting: true` when the agent is doing it itself, and the thread it's doing it in; the app shows "Halfwild is on it" (with your agent's name), and a tap opens that thread. The starter never sets them. |
 | `threadId` | Where it came up. |
@@ -872,6 +874,30 @@ The list is made on the Mac: `./halfwild agent` adds to it, `./halfwild agents` 
 - A hand-off is stored with the reply it came with, both or neither, and goes right after. A turn that's stopped or fails hands nothing over.
 - The sender keeps what hasn't gone in `data.db` and tries again, from 5 seconds up to 10 minutes apart, so it waits out a server that's down.
 - One is meant for whoever has that `token`. Change `name` freely. With a new `token` it's someone else, and what still waits for the one before stays in `data.db`.
+
+## Shared to-dos
+
+*In the starter server (`server/shared.ts`), when `config.json` has a `peer`.* A to-do that's on both people's lists. Either one can change it, finish it or let it go, and it's the same on both. Everything else on a list stays its person's own.
+
+**`POST reminders/:id/share`** with `{"on": true, "clientId": "<one for each tap>"}` or `"on": false` answers `{"reminder": to-do}`. The same `clientId` again changes nothing, so a tap that's sent twice can't undo what came between. 404 for a to-do that isn't there, 400 when its notes are too long to cross (200 KB). `"on": false` is always taken, even with no `peer` now, and an app keeps one a server has no route for, with what comes after it: a change made after Off is meant for one list. The app has a switch for it on the to-do's page, and the agent has `todo_share` and `todo_unshare`. It's told to share one only when asked.
+
+- **What crosses** is the words, the notes, the time and the state (open, done, let go or taken back). Never why, the next step, the thread or anything else about it. The one who gets it sees `From Robin` as where it came from.
+- **Each server has the whole to-do**, so either works while the other is down. A change crosses within a few seconds, or once the other is back, trying again up to a minute apart.
+- **Two changes at once:** the newer one wins for each of those four by itself, so one person's new time and the other's Done both stay. Newer means after more changes, not by the clock. Two at the very same step come out the same on both sides. Undo on a card leaves what the other person changed since.
+- **Pings** are each list's own: both phones ping at its time, and a day's to-do pings at 9 where each person is. Right after a server starts it doesn't know where that is until the phone next says, and goes by the Mac's clock until then.
+- **Notes that grow past 200 KB** stay where they are, and the other list keeps what it had until they're shorter. The rest of the to-do still crosses.
+- **Off again**, both keep a copy, if it had crossed at all, and nothing more crosses. Sharing it again makes the other copy say what this one says, whatever was changed there meanwhile.
+
+**`POST shared-todos`** is how the two servers do it, with the hand-offs' token. No phone's token opens it.
+
+```json
+{"todos": [{"id": "t-3c9e1a7b20f4", "fields": {
+  "on": {"v": true, "at": [1482913000000, "5f0c9ad2e34f761b"]}, "title": {"v": "Buy milk", "at": [1482913000000, "5f0c9ad2e34f761b"]},
+  "notes": {"v": null, "at": [1482913000000, "5f0c9ad2e34f761b"]}, "due": {"v": "2026-12-30T17:00:00.000Z", "at": [1482913000003, "c04be1770a9d5e21"]},
+  "state": {"v": "open", "at": [1482913000000, "5f0c9ad2e34f761b"]}}}]}
+```
+
+`at` is how many changes the to-do had had, and which server made this one. Each time it's shared the count starts a round of its own, far above the one before, so nothing from before that can win. Of two rounds begun at once, one wins whole. `due` is the very moment it pings, or a day. Up to 10 at a time. The same one twice changes nothing. One that can't be read, or that has the id of a to-do never shared from this list, is left out, with a line in the log.
 
 ## Memory
 

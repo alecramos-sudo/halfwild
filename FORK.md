@@ -1,6 +1,6 @@
 # This fork
 
-A fork of [krispuckett/halfwild](https://github.com/krispuckett/halfwild) with two more animals, an orca and a teacup pig, two things for a pair of people on one Mac (handing work to each other, and picking who answers from the phone), and more for the agent to know: a memory, notes to look in, and services like a calendar. Everything else is Kris's. `AGENTS.md` still holds for the whole repo; this file says only what's different here.
+A fork of [krispuckett/halfwild](https://github.com/krispuckett/halfwild) with two more animals, an orca and a teacup pig, two things for a pair of people on one Mac (handing work to each other, sharing to-dos, and picking who answers from the phone), and more for the agent to know: a memory, notes to look in, and services like a calendar. Everything else is Kris's. `AGENTS.md` still holds for the whole repo; this file says only what's different here.
 
 ## Branches
 
@@ -18,6 +18,7 @@ A fork of [krispuckett/halfwild](https://github.com/krispuckett/halfwild) with t
 | The scripts that draw them | `app/scripts/animals/` |
 | The hooks they hang on | `dress` in `IslandPixelDolphinSim.swift` and `IslandPixelCorgiSim.swift`, `PIXEL_DRESS` in the two shaders |
 | Handing work to the other person on the same Mac | `server/handoffs.ts`, its wiring in `server.ts` and `turn.ts`, `test/handoffs.test.ts`, and `peer` and `handOff` in the app |
+| To-dos on both their lists | `server/shared.ts`, `mirror` and `sharedWith` in `todos.ts`, `test/shared.test.ts`, and `shared`, `todosShare` and Share with in the app |
 | Picking who answers from the phone | `server/agents/choices.ts`, `answerWith` in `server.ts`, `./halfwild agents`, `test/choices.test.ts`, and Runs on in the app's Settings |
 | What the agent knows and can reach | `server/kits.ts` (what one is), `memory.ts`, `library.ts`, `connections.ts` with `mcp-client.ts`, `walk.ts`, `test/kits.test.ts` |
 | What those needed of his code | tools that can wait (`AgentTool.run`), `schema` and `sites` in `agents/agent.ts`, `web` in `agents/claude/claude.ts`, `YES` in `cards.ts`, 12 steps a turn for Claude, a longer memo in `media.ts` |
