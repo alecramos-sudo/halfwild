@@ -110,6 +110,15 @@ A Claude or ChatGPT plan is for one person, and both companies say not to share 
 
 **More than one AI.** Run `./halfwild agent` once for each. Then Settings on your phone has them all under Runs on.
 
+## What your agent knows
+
+It remembers what you ask it to, on your Mac. Two more things are yours to turn on, in `server/config.json`. [CONTRACT.md](CONTRACT.md) shows what goes in each one.
+
+- **Your notes** (Their notes): a folder of Markdown files it can look things up in and never change.
+- **Your services** (Connections): a calendar, or anything else with an MCP server. You name each tool it may use. One that changes something only shows you a card, and happens when you tap **Do it**.
+
+Start the server again after a change: `./halfwild server --background`. Whatever it looks up goes to the company behind your agent, like the rest of your messages. With either one on, Claude opens a web page only when you send its address.
+
 ## Notifications
 
 You’ll need the Apple Developer Program, which is $99 a year. Then you’ll get a notification when a reply lands after you’ve left the app, or when a to-do is due.

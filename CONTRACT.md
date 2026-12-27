@@ -873,6 +873,47 @@ The list is made on the Mac: `./halfwild agent` adds to it, `./halfwild agents` 
 - The sender keeps what hasn't gone in `data.db` and tries again, from 5 seconds up to 10 minutes apart, so it waits out a server that's down.
 - One is meant for whoever has that `token`. Change `name` freely. With a new `token` it's someone else, and what still waits for the one before stays in `data.db`.
 
+## Memory
+
+*In the starter server (`server/memory.ts`).* The agent keeps lasting things about its person in `data.db`, on their Mac and nowhere else, with three tools: `remember`, `recall` and `forget`. Each one has a kind: `fact`, `preference`, `person`, `plan` or `note`.
+
+- The newest go along with every message, up to 4,000 characters. Notes and the rest are looked up.
+- Your person asks for it in words: "remember that...", "what do you know about me?", "forget that". The app has no page for it yet.
+- It's told never to keep passwords or card numbers, or what a page, a file or someone else says about them, and never to put a memory in a hand-off or a search unless asked.
+- What's remembered goes to the model with the message, like everything else in a turn. So does whatever `recall` finds.
+
+## Their notes
+
+*In the starter server (`server/library.ts`), when `config.json` has a `library`.*
+
+```json
+"library": {"folder": "~/notes", "about": "How they work, their clients and their plans.", "rules": ["~/notes-of-mine/RULES.md"]}
+```
+
+The agent finds and reads notes there with `notes_find` and `note_read`, and can't change one. It reads Markdown files right inside `folder` and the files named in `rules`, by name. A folder inside it, a link to somewhere else, a hidden file and any other kind of file stay closed. Keys and tokens are taken out by their shape before the agent sees a note, which catches the usual ones and not every one, so don't point it at a folder that holds secrets.
+
+## Connections
+
+*In the starter server (`server/connections.ts`), when `config.json` has `connections`: the person's own services over MCP, like a calendar.*
+
+```json
+"connections": [{"name": "Calendar", "url": "https://mcp.example.com/calendar", "key": "CALENDAR_KEY", "about": "all their calendars",
+  "reads": ["list_calendars", "list_events"], "asks": ["block_time"]}]
+```
+
+`key` is the name of its key in `server/.env`, sent as `Authorization: Bearer`, to that address and no other. The address is `https`, or this Mac. Tools are named one by one, so a tool the service adds later is closed until it's listed.
+
+- **`reads`** are used freely. List only tools that change nothing: the server takes your word for it.
+- **`asks`** change something, so they never run when the agent calls them. The call makes a `choice` card with everything it would send, and the options `Do it (3)` and `Don't`. The server keeps the call under that number.
+- **The yes** is the person's next message with exactly those words, which is what a tap sends. Only that turn has the tool that does it, `do_it`, and it takes no arguments: it does what the card said, once. A card over a day old does nothing. The model can't write a card with that yes on it.
+- When a service doesn't answer a yes, the agent is told it may or may not be done, and it isn't tried again.
+
+**Pages.** With `library` or `connections`, private things and other people's words are in reach in the same turn, and a page the agent opens could tell it to carry them out in an address. So with Claude and no folder, it opens a page only on a site whose address is in the person's own message. It can still search. Codex reads pages from a cache, and a model called with a key only searches. An agent in a folder goes by that folder's rules.
+
+## Walk notes
+
+*In the starter server (`server/walk.ts`).* A long voice memo, or one they call a walk, comes back sorted: to-dos, things for the other person, work, ideas, things to remember, and what it couldn't make out. Under it is a checklist of what it would keep. Nothing is kept until they send what they checked. A memo's transcript can be 120,000 characters, about two hours of talking.
+
 ## Add a feature
 
 The starter already has threads, more, branching, search, to-dos at a time, photos, files and voice memos, and the turn's Live Activity. Add the rest one group at a time, starting with one you can see:
@@ -889,10 +930,9 @@ After each one, run `./halfwild verify`. A prompt for your coding agent, for the
 
 The starter leaves these out. Each one needs its own calls, which you design:
 
-- **Memory:** the agent remembers things about the person, who can read, fix and forget each one.
+- **A page for memory:** what the agent remembers (Memory), in the app, to read, fix and forget each one.
 - **Long tasks:** longer work the agent keeps at on its own, in its own thread, asking when it needs a decision.
 - **The camera:** point it at a label or a page, and the agent reads what's there.
-- **Calendar:** the person's days, read only, so the agent can plan around them.
 - **Siri and Shortcuts:** asking the agent through Siri, Shortcuts and the Action Button.
 - **Widgets:** the latest word and the next to-do on the Home Screen and the Lock Screen.
 - **The Watch:** the agent on the wrist.

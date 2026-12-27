@@ -33,7 +33,8 @@ export const LIMITS = {
   textBytes: 200 * 1024,
   /** About an hour of the app's memo audio, at its largest (uncompressed CAF). */
   audioBytes: 200 * 1024 * 1024,
-  transcript: 20_000,
+  /** Two hours of talking. */
+  transcript: 120_000,
 };
 
 /** The largest send body: everything in `totalBytes` as base64, plus room for the words. */

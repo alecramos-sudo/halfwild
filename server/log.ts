@@ -32,6 +32,7 @@ const SHAPES: [RegExp, string][] = [
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, "[hidden]"],
   [/\b(?:gh[a-z]_|github_pat_)[A-Za-z0-9_]{20,}/g, "[hidden]"],
   [/\bxox[a-z]-[A-Za-z0-9-]{10,}/g, "[hidden]"],
+  [/\bshp[a-z]{2}_[A-Za-z0-9]{16,}/g, "[hidden]"],
   [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_.-]{10,}/g, "[hidden]"],
   [/\bhalfwild_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{20,}/g, "[hidden]"],
   // One time codes, phone tokens and push tokens: 32, 48 or 64 hex digits.

@@ -87,13 +87,13 @@ export function options(turn: Turn, settings: AgentSettings, model: string, key:
   return {
     ...every,
     systemPrompt: turn.instructions,
-    tools: ["WebSearch", "WebFetch"],
+    tools: web(turn).tools,
     disallowedTools: ["AskUserQuestion"],
-    allowedTools: ["WebSearch", "WebFetch", ...own],
+    allowedTools: [...web(turn).allowed, ...own],
     strictMcpConfig: true,
     settingSources: [],
     persistSession: false,
-    maxTurns: 6,
+    maxTurns: 12,
     cwd: file("workspace"),
     env: childEnv({
       ...env,
@@ -105,6 +105,15 @@ export function options(turn: Turn, settings: AgentSettings, model: string, key:
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
     }, settings.passEnv),
   };
+}
+
+/** What Claude has of its own with no folder. */
+export const WEB = ["WebSearch", "WebFetch"];
+
+/** Those for one turn. With `sites` it can open a page on them and nowhere else, so with none it can't at all. */
+export function web({ sites }: Pick<Turn, "sites">): { tools: string[]; allowed: string[] } {
+  if (!sites) return { tools: WEB, allowed: WEB };
+  return { tools: sites.length ? WEB : ["WebSearch"], allowed: ["WebSearch", ...sites.map((site) => `WebFetch(domain:${site})`)] };
 }
 
 // MARK: Errors

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
-import { ownWords } from "../media.ts";
+import { LIMITS, ownWords } from "../media.ts";
 import { startServer, startIn, makeHome, call, send, sleep, fixture, type Running, type Event } from "./helpers.ts";
 
 let s: Running;
@@ -229,6 +229,6 @@ test("a file's name, a photo's words and a memo's transcript are cut between cha
   assert.equal((await stored(file[0].data.id)).text, `hi\n\nAttached: ${"x".repeat(119)}${seed}`);
   const photo = await send(s, "messages", { text: "hi", clientId: "media-emoji-0002", images: [fixture("sky.jpg")], imageText: ["x".repeat(3999) + seed + " and more"] });
   assert.match(finalWords(photo), /Words read off them: x{3999}\u{1f331}(\n|$)/u);
-  const memo = await send(s, "messages", { text: "", clientId: "media-emoji-0003", memo: { transcript: "x".repeat(19_999) + seed + " and more", seconds: 2 } });
-  assert.equal((await stored(memo[0].data.id)).text, `Voice memo: ${"x".repeat(19_999)}${seed}`);
+  const memo = await send(s, "messages", { text: "", clientId: "media-emoji-0003", memo: { transcript: "x".repeat(LIMITS.transcript - 1) + seed + " and more", seconds: 2 } });
+  assert.equal((await stored(memo[0].data.id)).text, `Voice memo: ${"x".repeat(LIMITS.transcript - 1)}${seed}`);
 });

@@ -21,15 +21,15 @@ const LIMIT = 1024 * 1024;
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };
 
 /** A tool's input as JSON Schema, the way MCP and the model APIs take it. */
-export const inputSchema = (tool: AgentTool) => z.toJSONSchema(z.object(tool.shape));
+export const inputSchema = (tool: AgentTool) => tool.schema ?? z.toJSONSchema(z.object(tool.shape));
 
 /** Runs one of the tools with arguments as they came, and answers in words whatever happens. */
-export function runTool(tools: AgentTool[], name: string, given: unknown): { text: string; failed: boolean } {
+export async function runTool(tools: AgentTool[], name: string, given: unknown): Promise<{ text: string; failed: boolean }> {
   const tool = tools.find((t) => t.name === name);
   if (!tool) return { text: "That tool isn't available right now.", failed: true };
-  const args = z.object(tool.shape).safeParse(given ?? {});
+  const args = tool.schema ? z.record(z.string(), z.unknown()).safeParse(given ?? {}) : z.object(tool.shape).safeParse(given ?? {});
   if (!args.success) return { text: z.prettifyError(args.error), failed: true };
-  try { return { text: tool.run(args.data), failed: false }; } catch (err) {
+  try { return { text: await tool.run(args.data), failed: false }; } catch (err) {
     logError(`The tool ${name} failed:`, err);
     return { text: "That didn't work.", failed: true };
   }
@@ -66,7 +66,7 @@ export class ToolServer {
     return b.length && a.length === b.length && timingSafeEqual(a, b) ? id : undefined;
   }
 
-  private answer(threadId: string, m: Rpc): object | undefined {
+  private async answer(threadId: string, m: Rpc): Promise<object | undefined> {
     if (m?.id === undefined || m.id === null) return undefined; // a notification
     const ok = (result: object) => ({ jsonrpc: "2.0", id: m.id, result });
     const tools = this.live.get(threadId) ?? [];
@@ -84,7 +84,7 @@ export class ToolServer {
           _meta: { "antigravity/alwaysLoad": true },
         })) });
       case "tools/call": {
-        const { text, failed } = runTool(tools, String(m.params?.name), m.params?.arguments);
+        const { text, failed } = await runTool(tools, String(m.params?.name), m.params?.arguments);
         return ok({ content: [{ type: "text", text }], isError: failed });
       }
       default: return { jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } };
@@ -92,7 +92,7 @@ export class ToolServer {
   }
 
   /** One HTTP call, answered without a socket so it can be tested on its own. */
-  handle(method: string, headers: IncomingMessage["headers"], body: string): { status: number; body?: string } {
+  async handle(method: string, headers: IncomingMessage["headers"], body: string): Promise<{ status: number; body?: string }> {
     // A web page open on this Mac can reach a local port. It can't leave these two headers right.
     if (!/^127\.0\.0\.1(:\d+)?$/.test(headers.host ?? "") || headers.origin) return { status: 403 };
     const thread = this.thread(headers.authorization);
@@ -100,7 +100,7 @@ export class ToolServer {
     if (method !== "POST") return { status: 405 };
     let sent: Rpc | Rpc[];
     try { sent = JSON.parse(body); } catch { return { status: 400 }; }
-    const answers = (Array.isArray(sent) ? sent : [sent]).map((m) => this.answer(thread, m)).filter(Boolean);
+    const answers = (await Promise.all((Array.isArray(sent) ? sent : [sent]).map((m) => this.answer(thread, m)))).filter(Boolean);
     if (!answers.length) return { status: 202 };
     return { status: 200, body: JSON.stringify(Array.isArray(sent) ? answers : answers[0]) };
   }
@@ -113,9 +113,10 @@ export class ToolServer {
       req.on("data", (c: Buffer) => { size += c.length; if (size > LIMIT) req.destroy(); else chunks.push(c); });
       req.on("error", () => {});
       req.on("end", () => {
-        const answer = this.handle(req.method ?? "", req.headers, Buffer.concat(chunks).toString("utf8"));
-        res.writeHead(answer.status, { "content-type": "application/json" });
-        res.end(answer.body);
+        void this.handle(req.method ?? "", req.headers, Buffer.concat(chunks).toString("utf8")).then((answer) => {
+          res.writeHead(answer.status, { "content-type": "application/json" });
+          res.end(answer.body);
+        });
       });
     });
     await new Promise<void>((resolve, reject) => this.server!.once("error", reject).listen(0, "127.0.0.1", resolve));

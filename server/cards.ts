@@ -30,10 +30,14 @@ In the conversation so far, a card of yours is a note in square brackets. Never 
 const words = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const list = (v: unknown, min: number, max: number): v is string[] => Array.isArray(v) && v.length >= min && v.length <= max && v.every(words);
 
+/** The yes on a card of the server's own, for one numbered thing (connections.ts). The model never writes one, or it could ask something else and get that yes. */
+export const yesTo = (n: number) => `Do it (${n})`;
+export const YES = /^Do it \((\d+)\)$/i;
+
 /** Each type the model may write: its fields and nothing else, or nothing when one is missing. */
 const MODEL_CARDS: Record<string, (card: any) => object | undefined> = {
   checklist: ({ title, items }) => (words(title) && list(items, 1, 50) ? { type: "checklist", title, items } : undefined),
-  choice: ({ question, options }) => (words(question) && list(options, 2, 5) ? { type: "choice", question, options } : undefined),
+  choice: ({ question, options }) => (words(question) && list(options, 2, 5) && !options.some((o) => YES.test(o.trim())) ? { type: "choice", question, options } : undefined),
 };
 
 export const FENCE = /```card\s*([\s\S]*?)```/g;

@@ -40,18 +40,23 @@ test("the tool endpoint: this Mac only, each thread its own token, and only whil
     close();
     assert.equal(await callTool(at, "todo_add", { title: "Late" }), "No tool called todo_add");
     assert.deepEqual(added, ["Milk"]);
+    // One that has to wait for its answer, and takes what somebody else says it takes.
+    const waits: AgentTool = { ...add, name: "look_up", shape: {}, schema: { type: "object", properties: { day: { type: "string" } } }, run: async (a) => { await new Promise((r) => setTimeout(r, 5)); return `On ${a.day}: lunch`; } };
+    const shut = server.open("messages", [waits]);
+    assert.equal(await callTool(at, "look_up", { day: "Tuesday" }), "On Tuesday: lunch");
+    shut();
 
-    const ask = (headers: object, method = "POST") => server.handle(method, { host: "127.0.0.1:9", authorization: `Bearer ${at.token}`, ...headers }, '{"id":1,"method":"ping"}').status;
-    assert.equal(ask({}), 200);
-    assert.equal(ask({ authorization: "Bearer nope" }), 401);
+    const ask = async (headers: object, method = "POST") => (await server.handle(method, { host: "127.0.0.1:9", authorization: `Bearer ${at.token}`, ...headers }, '{"id":1,"method":"ping"}')).status;
+    assert.equal(await ask({}), 200);
+    assert.equal(await ask({ authorization: "Bearer nope" }), 401);
     const [, mark] = at.token.split(".");
-    assert.equal(ask({ authorization: `Bearer halfwild_${Buffer.from("t_other").toString("base64url")}.${mark}` }), 401, "one thread's token isn't another's");
-    assert.equal(ask({ host: "evil.example" }), 403);
-    assert.equal(ask({ origin: "https://evil.example" }), 403);
-    assert.equal(ask({}, "GET"), 405);
+    assert.equal(await ask({ authorization: `Bearer halfwild_${Buffer.from("t_other").toString("base64url")}.${mark}` }), 401, "one thread's token isn't another's");
+    assert.equal(await ask({ host: "evil.example" }), 403);
+    assert.equal(await ask({ origin: "https://evil.example" }), 403);
+    assert.equal(await ask({}, "GET"), 405);
     const fresh = server.address("messages", true);
-    assert.equal(ask({}), 401, "a new session retires the token before it");
-    assert.equal(ask({ authorization: `Bearer ${fresh.token}` }), 200);
+    assert.equal(await ask({}), 401, "a new session retires the token before it");
+    assert.equal(await ask({ authorization: `Bearer ${fresh.token}` }), 200);
     assert.deepEqual(toolAddress({ deep: { url: at.url, header: `Bearer ${at.token}` } }), at);
   } finally { server.close(); }
 });

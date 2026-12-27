@@ -217,9 +217,9 @@ async function* answer(turn: Turn): AsyncGenerator<AgentEvent> {
   const use = async function* (name: string, args: (list: string) => object | undefined) {
     const tool = turn.tools.find((t) => t.name === name);
     if (!tool || signal.aborted) return;
-    const given = args(turn.tools.find((t) => t.name === "todo_list")?.run({}) ?? "");
+    const given = args(await turn.tools.find((t) => t.name === "todo_list")?.run({}) ?? "");
     yield steps.halfwild(tool);
-    answered = given ? tool.run(given) : "No to-do has those words.";
+    answered = given ? await tool.run(given) : "No to-do has those words.";
     await pause(150, signal);
   };
   const todo = fakeTodo(text, new Date(), zoneFrom(turn.timeZone));
@@ -235,7 +235,7 @@ async function* answer(turn: Turn): AsyncGenerator<AgentEvent> {
   const hand = turn.tools.find((t) => t.name === "hand_off"), handed = hand && fakeHandoff(text, turn.history, hand.status);
   if (hand && handed && !signal.aborted) {
     yield steps.halfwild(hand);
-    handedOver = hand.run(handed);
+    handedOver = await hand.run(handed);
     await pause(150, signal);
   }
 

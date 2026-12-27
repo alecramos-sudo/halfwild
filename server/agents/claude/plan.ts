@@ -28,7 +28,7 @@ import { childEnv } from "../env.ts";
 import { startKept, type Kept } from "../keeper.ts";
 import { Events, eachLine } from "../rpc.ts";
 import { TOOL_SERVER } from "../tool-server.ts";
-import { codeForWords, lostWords, prompt, read } from "./claude.ts";
+import { WEB, codeForWords, lostWords, prompt, read, web } from "./claude.ts";
 import { ONLY_WORDS, folderAllows, folderEnv, folderModel, folderOptions, tooMuch } from "./folder.ts";
 import type { Policy } from "./gate.ts";
 
@@ -243,8 +243,6 @@ function turnFiles() {
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
-/** What Claude may use of its own with no folder. */
-const WEB = ["WebSearch", "WebFetch"];
 
 /** The arguments for one turn, with everything private in `files`. `sign` is where the gate signs, when there is one. */
 function started(turn: Turn, settings: AgentSettings, model: string, files: ReturnType<typeof turnFiles>): { args: string[]; sign?: string } {
@@ -260,8 +258,8 @@ function started(turn: Turn, settings: AgentSettings, model: string, files: Retu
       ...every,
       "--system-prompt-file", files.write("instructions.md", turn.instructions),
       "--settings", files.write("settings.json", { crossSessionInbound: "refuse", disableClaudeAiConnectors: true }),
-      "--tools", WEB.join(","), "--allowedTools", [...WEB, ...own].join(","), "--disallowedTools", "AskUserQuestion",
-      "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--max-turns", "6",
+      "--tools", web(turn).tools.join(","), "--allowedTools", [...web(turn).allowed, ...own].join(","), "--disallowedTools", "AskUserQuestion",
+      "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--max-turns", "12",
     ] };
   }
 

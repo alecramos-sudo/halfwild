@@ -120,7 +120,7 @@ test("nothing private is on the command line, and the files that hold it are onl
 test("with no folder it gets the web and Halfwild's tools, and nothing of the person's own Claude", async () => {
   const t = await handed();
   assert.deepEqual([t.list("--tools"), t.list("--allowedTools"), t.list("--disallowedTools")], [["WebSearch", "WebFetch"], ["WebSearch", "WebFetch", "mcp__halfwild__todo_add"], ["AskUserQuestion"]]);
-  assert.deepEqual([t.value("--setting-sources"), t.value("--permission-mode"), t.value("--permission-prompts"), t.value("--max-turns")], ["", "default", "none", "6"]);
+  assert.deepEqual([t.value("--setting-sources"), t.value("--permission-mode"), t.value("--permission-prompts"), t.value("--max-turns")], ["", "default", "none", "12"]);
   for (const flag of ["--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--no-chrome"]) assert.ok(t.has(flag), flag);
   for (const flag of ["--bare", "--resume", "--dangerously-skip-permissions"]) assert.ok(!t.has(flag), flag);
   assert.deepEqual(JSON.parse(t.files["--mcp-config"].words).mcpServers.halfwild, { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer halfwild_secret.token-of-this-turn" }, alwaysLoad: true });
