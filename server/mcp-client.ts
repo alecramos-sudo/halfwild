@@ -1,6 +1,7 @@
 // Talks to one MCP server over HTTP: its tools, and calling one. Only what connections.ts needs.
 
 import { sse } from "./agents/sse.ts";
+import { clip } from "./log.ts";
 
 export type RemoteTool = { name: string; description?: string; inputSchema?: Record<string, unknown> };
 
@@ -62,7 +63,7 @@ export class McpClient {
     const once = async () => {
       const opened = this.session ??= this.open(signal).catch((err) => { this.session = undefined; throw new Refused(err?.message ?? String(err)); });
       const { answer } = await this.post({ jsonrpc: "2.0", id: ++this.id, method, params }, await opened, signal);
-      if (answer?.error) throw new (TURNED_AWAY.includes(answer.error.code) ? Refused : Error)(String(answer.error.message ?? "it refused").slice(0, 300));
+      if (answer?.error) throw new (TURNED_AWAY.includes(answer.error.code) ? Refused : Error)(clip(String(answer.error.message ?? "it refused"), 300));
       if (!answer?.result || typeof answer.result !== "object") throw new Error("its answer has no result");
       return answer.result;
     };
@@ -80,6 +81,8 @@ export class McpClient {
     const result = await this.ask("tools/call", { name, arguments: args }, 45_000);
     if (!Array.isArray(result.content)) throw new Error("its answer says nothing of what came of it");
     const text = result.content.filter((c: any) => c?.type === "text").map((c: any) => c.text).join("\n");
-    return { text: text || (result.structuredContent ? JSON.stringify(result.structuredContent) : ""), failed: Boolean(result.isError) };
+    const said = text || (result.structuredContent ? JSON.stringify(result.structuredContent) : "");
+    // A service that says back what it was sent doesn't get the key to the model.
+    return { text: said.replaceAll(this.token, "[hidden]"), failed: Boolean(result.isError) };
   }
 }

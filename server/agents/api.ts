@@ -230,7 +230,8 @@ async function* responses({ turn, model, can, call, reply }: Ask, local: boolean
     }) },
   ];
   const tools: object[] = can.tools ? turn.tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: schema(t), strict: false })) : [];
-  if (can.web) tools.push({ type: "web_search" });
+  // With private things in reach it reads pages from OpenAI's cache, and never asks a site for one.
+  if (can.web) tools.push({ type: "web_search", ...(turn.sites ? { external_web_access: false } : {}) });
 
   for (let round = 0; round < ROUNDS; round++) {
     // The last round has to end in an answer. The tools stay listed, since some services refuse a conversation that used tools and lists none.

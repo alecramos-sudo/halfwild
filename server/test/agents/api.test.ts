@@ -104,6 +104,14 @@ test("nothing is stored at the provider, and what one answer may write is capped
   }
 });
 
+test("with private things in reach OpenAI's search asks no site for a page", async () => {
+  for (const [more, tool] of [[{}, { type: "web_search" }], [{ sites: ["example.com"] }, { type: "web_search", external_web_access: false }]] as const) {
+    const { fetch, calls } = stub(() => played("openai", "append"));
+    await collect(api({ id: "api", provider: "openai" }, { fetch, key: () => KEY }).run(turn({}, more as Partial<Turn>)));
+    assert.deepEqual(calls[0].body.tools, [tool]);
+  }
+});
+
 test("an address that isn't safe is refused before the key or a word goes out", async () => {
   const no = async (settings: Partial<AgentSettings>) => {
     const { fetch, calls } = stub(() => json({}));

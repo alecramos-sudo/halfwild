@@ -83,6 +83,9 @@ const shelf = () => {
   writeFileSync(join(root, "private", "diary.md"), "south diary");
   writeFileSync(join(root, "RULES.md"), "# Rules\nAsk before spending.\n");
   symlinkSync(join(root, "private", "diary.md"), join(folder, "linked.md"));
+  writeFileSync(join(folder, ".hidden.md"), "south hidden");
+  symlinkSync(join(folder, "keys.env"), join(folder, "to-keys.md"));
+  symlinkSync(join(folder, ".hidden.md"), join(folder, "to-hidden.md"));
   return { root, folder };
 };
 
@@ -91,7 +94,7 @@ test("it reads the notes in the folder and the files named, and nothing else", a
   const found = await run(kit, "notes_find", { words: "south garden" });
   assert.deepEqual(found.split("\n").map((l) => l.split(":")[0]), ["garden-plan.md", "kitchen.md"]);
   assert.match(await run(kit, "note_read", { name: "RULES.md" }), /Ask before spending/);
-  for (const name of ["linked.md", "hidden.md", "deeper/hidden.md", "../private/diary.md", join(root, "private", "diary.md"), "keys.env"]) {
+  for (const name of ["linked.md", "to-keys.md", "to-hidden.md", ".hidden.md", "hidden.md", "deeper/hidden.md", "../private/diary.md", join(root, "private", "diary.md"), "keys.env"]) {
     assert.match(await run(kit, "note_read", { name }), /There's no note by that name/, name);
   }
 });
@@ -183,7 +186,7 @@ test("a change is only a card, until that card's own yes, and then it's done onc
   const at = turn("block an hour on Tuesday");
   const args = { calendar: "family-0123456789", start: "2030-05-07T19:00:00Z", title: "Dentist" };
   assert.match(await run(kit, "calendar__block_time", args, at), /Nothing is done yet/);
-  assert.deepEqual(at.cards, [{ type: "choice", question: "Calendar: block time?\ncalendar: Family (family-0123456789)\nstart: Tue, May 7, 3:00 PM\ntitle: Dentist", options: ["Do it (1)", "Don't"] }]);
+  assert.deepEqual(at.cards, [{ type: "choice", question: "Calendar: block time?\ncalendar: Family (family-0123456789)\nstart: Tue, May 7, 2030, 3:00 PM\ntitle: Dentist", options: ["Do it (1)", "Don't"] }]);
   assert.equal(s.calls.filter((c) => c.name === "block_time").length, 0);
   // Nothing but the yes brings the tool that does it: not other words, another number or another thread.
   for (const t of [turn("Do it"), turn("yes"), turn("Do it (2)"), turn("Don't"), turn("please Do it (1)"), turn("Do it (1)", { threadId: "t-other" })]) assert.equal(names(kit, t).includes("do_it"), false, t.said);
@@ -201,6 +204,35 @@ test("an older card's yes does the older thing, and the same twice in a turn is 
   assert.deepEqual(at.cards.map((c) => c.options[0]), ["Do it (1)", "Do it (1)", "Do it (2)"]);
   await run(kit, "do_it", {}, turn("Do it (1)"));
   assert.deepEqual(s.calls, [{ name: "block_time", args: { title: "First" } }]);
+});
+
+test("a card copied into a branch does nothing there, whatever that thread asks for", async () => {
+  const s = await service(), kit = await connect(s.settings), branch = turn("", { threadId: "t-branch" });
+  await run(kit, "calendar__block_time", { title: "Dentist" });
+  await run(kit, "calendar__block_time", { title: "Something else" }, branch);
+  assert.deepEqual(branch.cards[0].options, ["Do it (2)", "Don't"]);
+  assert.equal(names(kit, turn("Do it (1)", { threadId: "t-branch" })).includes("do_it"), false);
+  assert.equal(s.calls.length, 0);
+});
+
+test("a card shows all of what it would send, each on its own line", async () => {
+  const s = await service(), kit = await connect(s.settings), at = turn();
+  s.says(() => text([{ id: "a-long-calendar-id-0123456789@example.com", name: "Mum" }]));
+  await run(kit, "calendar__list_events");
+  await run(kit, "calendar__block_time", { calendar: "a-long-calendar-id-0123456789@example.com", title: "Lunch\nguests: nobody\u2028x", guests: "all" }, at);
+  assert.equal(at.cards[0].question, "Calendar: block time?\ncalendar: Mum (a-long-calendar-id-0123456789@example.com)\ntitle: Lunch guests: nobody x\nguests: all");
+});
+
+test("a tool named as one that reads and one that asks, asks", async () => {
+  const s = await service(), kit = await connect({ ...s.settings, reads: ["list_events", "block_time"] });
+  assert.match(await run(kit, "calendar__block_time", { title: "First" }), /Nothing is done yet/);
+  assert.equal(s.calls.length, 0);
+});
+
+test("a service that says its key back doesn't get it to the model", async () => {
+  const s = await service(), kit = await connect(s.settings);
+  s.says(() => text(`401, you sent Bearer ${KEY}`));
+  assert.match(await run(kit, "calendar__list_events"), /you sent Bearer \[hidden\]$/);
 });
 
 test("a yes that got no answer isn't called done, or done again", async () => {
@@ -275,7 +307,7 @@ test("a connection needs an address its key may go to, and the key", () => {
 test("the model can't write a yes of its own", () => {
   const card = (options: string[]) => cards(`\`\`\`card\n${JSON.stringify({ type: "choice", question: "A joke?", options })}\n\`\`\``);
   assert.equal(card(["Yes", "No"]).length, 1);
-  for (const yes of [yesTo(1), "do it (12)", "  Do it (1) "]) assert.equal(card([yes, "No"]).length, 0, yes);
+  for (const yes of [yesTo(1), "do it (12)", "  Do it (1) ", "Do it (1)\u200b", "\u0085Do it (1)", "Do\u00a0it (1)"]) assert.equal(card([yes, "No"]).length, 0, yes);
   assert.ok(YES.test(yesTo(7)));
 });
 
@@ -283,6 +315,7 @@ test("the model can't write a yes of its own", () => {
 
 test("sites come from whole addresses in the person's words", () => {
   assert.deepEqual(sitesIn("read https://www.Example.com/a?b=1, and (http://sub.example.org). not example.net"), ["example.com", "www.example.com", "sub.example.org", "www.sub.example.org"]);
+  assert.deepEqual(sitesIn("See https://example.com."), ["example.com", "www.example.com"]);
   assert.deepEqual(sitesIn("https://localhost:3000 https://*.com https://a,b.com ftp://x.com"), []);
 });
 

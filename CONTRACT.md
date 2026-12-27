@@ -890,7 +890,7 @@ The list is made on the Mac: `./halfwild agent` adds to it, `./halfwild agents` 
 "library": {"folder": "~/notes", "about": "How they work, their clients and their plans.", "rules": ["~/notes-of-mine/RULES.md"]}
 ```
 
-The agent finds and reads notes there with `notes_find` and `note_read`, and can't change one. It reads Markdown files right inside `folder` and the files named in `rules`, by name. A folder inside it, a link to somewhere else, a hidden file and any other kind of file stay closed. Keys and tokens are taken out by their shape before the agent sees a note, which catches the usual ones and not every one, so don't point it at a folder that holds secrets.
+The agent finds and reads notes there with `notes_find` and `note_read`, and can't change one. It reads Markdown files right inside `folder` and the files named in `rules`, by name. A folder inside it, a link to somewhere else, a hidden file and any other kind of file stay closed. Of two with one name, the one in `folder` is read. Keys and tokens are taken out by their shape before the agent sees a note, which catches the usual ones and not every one, so don't point it at a folder that holds secrets.
 
 ## Connections
 
@@ -905,10 +905,11 @@ The agent finds and reads notes there with `notes_find` and `note_read`, and can
 
 - **`reads`** are used freely. List only tools that change nothing: the server takes your word for it.
 - **`asks`** change something, so they never run when the agent calls them. The call makes a `choice` card with everything it would send, and the options `Do it (3)` and `Don't`. The server keeps the call under that number.
+- **The number** is one of a kind across every thread, so a copy of the card in a branch does nothing there.
 - **The yes** is the person's next message with exactly those words, which is what a tap sends. Only that turn has the tool that does it, `do_it`, and it takes no arguments: it does what the card said, once. A card over a day old does nothing. A card of the model's own with that yes on it is dropped, on every server.
 - When a service gives a yes no clear answer, the agent is told it may or may not be done, and that card never does it again. The server repeats a call by itself only when the service answers 404 to its session, which it says before it looks at the call.
 
-**Pages.** With `library` or `connections`, private things and other people's words are in reach in the same turn, and a page the agent opens could tell it to carry them out in an address. So with Claude and no folder, it opens a page only on a site whose address is in the person's own message, or on one of the documentation sites Claude itself always allows. With no address in the message it can't open one at all. It can still search. Codex reads pages from a cache, and a model called with a key only searches. An agent in a folder goes by that folder's rules.
+**Pages.** With `library` or `connections`, private things and other people's words are in reach in the same turn, and a page the agent opens could tell it to carry them out in an address. So with Claude and no folder, it opens a page only on a site whose address is in the person's own message, or on one of the documentation sites Claude itself always allows. With no address in the message it can't open one at all. It can still search. Codex, and an OpenAI model called with a key, read pages from a cache and never ask a site for one. Gemini and a model on this Mac have no web. An agent in a folder goes by that folder's rules.
 
 ## Walk notes
 
