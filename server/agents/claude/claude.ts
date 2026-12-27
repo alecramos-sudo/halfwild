@@ -87,6 +87,7 @@ export function options(turn: Turn, settings: AgentSettings, model: string, key:
   return {
     ...every,
     systemPrompt: turn.instructions,
+    permissionMode: "default",
     tools: web(turn).tools,
     disallowedTools: ["AskUserQuestion"],
     allowedTools: [...web(turn).allowed, ...own],

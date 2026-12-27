@@ -28,7 +28,7 @@ export interface Kit {
 /** The sites whose addresses are in these words, with and without "www.". */
 export function sitesIn(text: string): string[] {
   const hosts = (text.match(/\bhttps?:\/\/[^\s<>"')\]]+/gi) ?? []).flatMap((address) => {
-    try { return [new URL(address).hostname.toLowerCase().replace(/^www\./, "")]; } catch { return []; }
+    try { return [new URL(address.replace(/[.,;:!?]+$/, "")).hostname.toLowerCase().replace(/^www\./, "")]; } catch { return []; }
   });
   return [...new Set(hosts)].filter((host) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)).slice(0, 10).flatMap((host) => [host, `www.${host}`]);
 }

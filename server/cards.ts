@@ -33,6 +33,8 @@ const list = (v: unknown, min: number, max: number): v is string[] => Array.isAr
 /** The yes on a card of the server's own, for one numbered thing (connections.ts). The model never writes one, or it could ask something else and get that yes. */
 export const yesTo = (n: number) => `Do it (${n})`;
 export const YES = /^Do it \((\d+)\)$/i;
+/** With anything in it that can't be seen, too: the phone takes some of that off before it sends one. */
+const readsAsYes = (option: string) => /^doit\(\d+\)$/i.test(option.replace(/[^\x21-\x7e]+/g, ""));
 
 const LONGEST_LIST = 50;
 /** A checklist too long for one card, as several, so nothing on it is lost. */
@@ -42,7 +44,7 @@ const parts = (card: any): any[] => (card?.type === "checklist" && Array.isArray
 /** Each type the model may write: its fields and nothing else, or nothing when one is missing. */
 const MODEL_CARDS: Record<string, (card: any) => object | undefined> = {
   checklist: ({ title, items }) => (words(title) && list(items, 1, LONGEST_LIST) ? { type: "checklist", title, items } : undefined),
-  choice: ({ question, options }) => (words(question) && list(options, 2, 5) && !options.some((o) => YES.test(o.trim())) ? { type: "choice", question, options } : undefined),
+  choice: ({ question, options }) => (words(question) && list(options, 2, 5) && !options.some(readsAsYes) ? { type: "choice", question, options } : undefined),
 };
 
 export const FENCE = /```card\s*([\s\S]*?)```/g;

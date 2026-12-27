@@ -4,7 +4,7 @@
 // config.json's "library" names the folder, and any single files beside it. Only Markdown files right
 // inside it can be read: nothing in a folder of its own, nothing a link leads to somewhere else.
 
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, constants, openSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -34,19 +34,25 @@ export class Library implements Kit {
     return new Library(library);
   }
 
-  /** Every note by name, with where it really is. */
+  /** Every note by name, with where it really is. Of two with one name, the folder's own, then the first in `rules`. */
   private notes(): Map<string, string> {
     const folder = realpathSync(full(this.settings.folder)), all = new Map<string, string>();
     const add = (path: string, home: string) => {
-      try { if (/\.md$/i.test(path) && dirname(realpathSync(path)) === home && statSync(path).isFile()) all.set(basename(path), realpathSync(path)); } catch { /* gone, or a link to nothing */ }
+      try {
+        const real = realpathSync(path); // where a link leads is held to the same as a file
+        if (/^[^.].*\.md$/i.test(basename(path)) && /^[^.].*\.md$/i.test(basename(real)) && dirname(real) === home && statSync(real).isFile() && !all.has(basename(path))) all.set(basename(path), real);
+      } catch { /* gone, or a link to nothing */ }
     };
-    for (const name of readdirSync(folder)) if (!name.startsWith(".")) add(join(folder, name), folder);
+    for (const name of readdirSync(folder)) add(join(folder, name), folder);
     for (const rule of this.settings.rules ?? []) try { add(full(rule), dirname(realpathSync(full(rule)))); } catch { /* not there */ }
     return all;
   }
 
   /** Keys and tokens a note may quote never go to a model. */
-  private text(path: string): string { return redact(readFileSync(path, "utf8")); }
+  private text(path: string): string {
+    const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW); // changed for a link since it was looked at, it isn't followed
+    try { return redact(readFileSync(file, "utf8")); } finally { closeSync(file); }
+  }
 
   /** One note, whole up to a limit. Nothing for a name that isn't one of them. */
   read(name: string): string | undefined {
