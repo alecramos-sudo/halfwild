@@ -43,8 +43,13 @@ const isFake = (config: Config) => agentSettings(config, {}).id === "fake";
 
 /** Another model: "fake" is the practice agent, and any other name turns it off. Whichever agent answers keeps its other settings. */
 function setModel(config: Config, model: string) {
-  if (!config.agent) config.model = model;
-  else Object.assign(config, withAgent(config, model === "fake" ? { id: "fake" }
+  const before = agentSettings(config, {});
+  if (!config.agent) {
+    config.model = model;
+    // From before "agent" there was only this. A real one that practice takes over from is kept in the list.
+    if (model !== "fake" || before.id === "fake") return;
+    Object.assign(config, withAgent({ ...config, agent: before }, { id: "fake" }));
+  } else Object.assign(config, withAgent(config, model === "fake" ? { id: "fake" }
     : config.agent.id === "fake" ? { id: "claude", auth: "key", model } : { ...config.agent, model }));
 }
 

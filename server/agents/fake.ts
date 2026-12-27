@@ -70,20 +70,25 @@ const AS: Record<string, string> = { pdf: "a PDF", text: "text", image: "a pictu
 /** Whether the words ask for the long, slow reply. "Plan a slow Saturday" (the app suggests it) doesn't. */
 const isSlow = (text: string) => /(?<!\ban? )\bslow\b|\bslow reply\b/i.test(text);
 
-/** "hand over the paint with buy two tins and book the ladder", as hand_off takes it. Nothing for other words. `status`: the tool's, which names who it hands to. */
+/**
+ * "hand over the paint to Sam with buy two tins and book the ladder", as hand_off takes it. Nothing for
+ * other words, or when they name someone else than there is to hand to: `status`, the tool's, says who that is.
+ */
 export function fakeHandoff(text: string, history: Turn["history"], status: string): { title: string; note: string; todos?: { title: string }[] } | undefined {
-  const said = text.trim().replace(/[.!]+$/, "");
-  const to = said.match(/^hand this over(?: to (.+))?$/i);
-  if (to) {
-    // Someone else than there is to hand to.
-    if (to[1] && !status.endsWith(` ${to[1]}`)) return undefined;
+  // One mark ends the sentence. Another may be the name's own: "Hand this over to Sam Jr.."
+  const plain = (s: string) => s.trim().replace(/[.!]$/, "");
+  const isPeer = (who: string) => plain(who).toLowerCase() === plain(status.replace(/^Handing it to /, "")).toLowerCase();
+  const said = plain(text), this_ = said.match(/^hand this over(?: to (.+))?$/i);
+  if (this_) {
+    if (this_[1] && !isPeer(this_[1])) return undefined;
     const last = history.findLast((m) => m.role === "person")?.text.trim();
     return last ? { title: cut(last, 60), note: last } : undefined;
   }
-  const m = said.match(/^hand over (.+?)(?: with (.+))?$/i);
-  if (!m) return undefined;
-  const todos = m[2]?.split(/,\s*|\s+and\s+/).filter(Boolean).map((t) => ({ title: t.charAt(0).toUpperCase() + t.slice(1) }));
-  return { title: m[1].charAt(0).toUpperCase() + m[1].slice(1), note: said, ...(todos?.length ? { todos } : {}) };
+  const m = said.match(/^hand over (.+?)(?: to (.+?))?(?: with (.+))?$/i);
+  if (!m || (m[2] && !isPeer(m[2]))) return undefined;
+  const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const todos = m[3]?.split(/,\s*|\s+and\s+/).filter(Boolean).map((t) => ({ title: big(t) }));
+  return { title: big(m[1]), note: said, ...(todos?.length ? { todos } : {}) };
 }
 
 /** The reply's words, before streaming: what came in, said back. */

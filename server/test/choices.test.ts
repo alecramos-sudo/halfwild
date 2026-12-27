@@ -151,6 +151,12 @@ test("./halfwild setup --model keeps the list the same way", async () => {
   const now = () => JSON.parse(readFileSync(join(made.home, "config.json"), "utf8"));
   setup("--model", "fake");
   assert.deepEqual([now().agent.id, now().agents], ["fake", [openai]]);
+  // One from before "agent", with only a model's name in it.
+  const path = join(made.home, "config.json"), { agent: _, agents: __, ...rest } = now();
+  writeFileSync(path, JSON.stringify({ ...rest, model: "claude-sonnet-5-5" }));
+  setup("--model", "fake");
+  assert.equal(now().agents.length, 1);
+  assert.deepEqual([now().agent.id, now().agents[0].id, now().agents[0].model], ["fake", "claude", "claude-sonnet-5-5"]);
 });
 
 test("the one real agent stays in the list while practice answers", () => {

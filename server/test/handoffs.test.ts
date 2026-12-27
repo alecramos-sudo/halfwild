@@ -303,6 +303,13 @@ test("practice hands nothing to someone who isn't there", () => {
   const before = [{ role: "person" as const, text: "Only for Alex" }];
   assert.equal(fakeHandoff("Hand this over to Alex.", before, "Handing it to Sam"), undefined);
   assert.equal(fakeHandoff("Hand this over to Sam.", before, "Handing it to Sam")?.note, "Only for Alex");
+  // Part of a name is someone else, in either way of asking.
+  assert.equal(fakeHandoff("Hand this over to Ann.", before, "Handing it to Mary Ann"), undefined);
+  assert.equal(fakeHandoff("Hand over the budget to Alex.", before, "Handing it to Mary Ann"), undefined);
+  assert.deepEqual(fakeHandoff("Hand over the budget to Mary Ann with check the total", before, "Handing it to Mary Ann"),
+    { title: "The budget", note: "Hand over the budget to Mary Ann with check the total", todos: [{ title: "Check the total" }] });
+  // As the app writes it for a name that ends in a mark of its own.
+  assert.ok(fakeHandoff("Hand this over to Sam Jr..", before, "Handing it to Sam Jr."));
 });
 
 test("a peer that isn't on this Mac, or has no real key, is no peer", () => {
