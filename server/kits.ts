@@ -13,6 +13,8 @@ export type KitTurn = {
   said: string;
   /** Puts a card under the reply. */
   card: (card: object) => void;
+  /** The turn has ended or was stopped: what a tool still waited for changes nothing now. */
+  over: () => boolean;
 };
 
 export interface Kit {

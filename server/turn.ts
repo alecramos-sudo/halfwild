@@ -514,7 +514,7 @@ export class Turns {
       changed: this.extras.todosChanged ?? (() => {}),
     }) : []), ...(handoffs && this.agent.can.tools && job.purpose === "reply" ? handoffTools(handoffs.peer, { draft: (d) => handing.push(d), zone: job.zone }) : []),
       ...(this.agent.can.tools && job.purpose === "reply" ? (this.extras.kits ?? []).flatMap((kit) => kit.tools({
-        turnId: job.clientId, threadId: job.threadId, zone: job.zone, said: job.send.text ?? "", card,
+        turnId: job.clientId, threadId: job.threadId, zone: job.zone, said: job.send.text ?? "", card, over: () => over,
       })) : []),
     ].map((t): AgentTool => ({ ...t, run: (args) => (over ? "This turn is over, so nothing was changed." : t.run(args)) }));
 

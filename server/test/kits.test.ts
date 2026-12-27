@@ -25,7 +25,7 @@ import { zoneFrom } from "../zone.ts";
 const zone = zoneFrom("America/New_York");
 const turn = (said = "", more: object = {}) => {
   const cards: any[] = [];
-  return { cards, turnId: "c1", threadId: "messages", zone, said, card: (c: object) => cards.push(c), ...more };
+  return { cards, turnId: "c1", threadId: "messages", zone, said, card: (c: object) => cards.push(c), over: () => false, ...more };
 };
 const run = async (kit: Kit, name: string, args: object = {}, at = turn()) => (await runTool(kit.tools(at), name, args)).text;
 const newStore = () => new Store(join(temp("kits"), "data.db"));
@@ -45,6 +45,18 @@ test("it remembers, changes and forgets, and the same words twice are one", asyn
   assert.match(await run(kit, "remember", { id: "k-nope", text: "x", kind: "fact" }), /Nothing was kept/);
   assert.equal(await run(kit, "forget", { id }), "Forgotten.");
   assert.equal(kit.list().length, 0);
+});
+
+test("a memory that was changed isn't lost when its old words come again, and an old one is still found", async () => {
+  const kit = new Memories(new DatabaseSync(":memory:"));
+  const { id } = kit.keep({ kind: "fact", text: "The spare key is with Sam." })!;
+  kit.keep({ id, kind: "fact", text: "The spare key is in the shed." });
+  kit.keep({ kind: "fact", text: "The spare key is with Sam." });
+  assert.deepEqual(kit.list().map((m) => m.text).sort(), ["The spare key is in the shed.", "The spare key is with Sam."]);
+  for (let i = 0; i < 600; i++) kit.keep({ kind: "note", text: `Idea ${i}` });
+  assert.match(await run(kit, "recall", { words: "shed" }), /in the shed/);
+  assert.match(await run(kit, "recall"), /Idea 540\n\(542 more: skip 60\)$/);
+  assert.match(await run(kit, "recall", { skip: 600 }), /with Sam/);
 });
 
 test("what goes along with every message has a limit, and notes wait to be looked up", () => {
@@ -102,9 +114,9 @@ test("a folder that isn't there is no library", () => {
 const KEY = "a-key-for-the-tests-0123456789";
 type Call = { name: string; args: any };
 /** A small MCP server: what it was asked, and what it says back. `stream` answers as events. */
-async function service({ stream = false, sessions = true } = {}) {
+async function service({ stream = false, stale = 404 } = {}) {
   const calls: Call[] = [], keys = new Set<string | undefined>();
-  let live = 0, answer: (c: Call) => { status?: number; hang?: boolean; result?: object } = () => ({ result: { content: [{ type: "text", text: "ok" }] } });
+  let live = 0, answer: (c: Call) => { status?: number; hang?: boolean; result?: object; raw?: object } = () => ({ result: { content: [{ type: "text", text: "ok" }] } });
   const http = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -114,15 +126,16 @@ async function service({ stream = false, sessions = true } = {}) {
       if (stream) res.writeHead(200, { "content-type": "text/event-stream", ...headers }).end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: m.id, result })}\n\n`);
       else res.writeHead(200, { "content-type": "application/json", ...headers }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
     };
-    if (m.method === "initialize") return say({ protocolVersion: "2025-06-18", capabilities: {} }, sessions ? { "mcp-session-id": `s${++live}` } : {});
-    if (sessions && req.headers["mcp-session-id"] !== `s${live}`) return void res.writeHead(404).end();
+    if (m.method === "initialize") return say({ protocolVersion: "2025-06-18", capabilities: {} }, { "mcp-session-id": `s${++live}` });
+    if (req.headers["mcp-session-id"] !== `s${live}`) return void res.writeHead(stale).end();
     if (m.method === "notifications/initialized") return void res.writeHead(202).end();
     if (m.method === "tools/list") return say({ tools: ["list_events", "block_time", "delete_everything"].map((name) => ({ name, description: name, inputSchema: { type: "object", properties: { title: { type: "string" } } } })) });
     const call = { name: m.params.name, args: m.params.arguments };
     calls.push(call);
-    const { status, hang, result } = answer(call);
+    const { status, hang, result, raw } = answer(call);
     if (hang) return void res.destroy();
     if (status) return void res.writeHead(status).end();
+    if (raw) return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...raw }));
     say(result);
   });
   await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
@@ -154,6 +167,13 @@ test("a session the server let go of is opened again", async () => {
   s.forget();
   assert.match(await run(kit, "calendar__list_events"), /ok$/);
   assert.equal(s.calls.length, 1);
+});
+
+test("a server that calls an old session a bad request is asked again by the next call, not by this one", async () => {
+  const s = await service({ stale: 400 }), kit = await connect(s.settings);
+  s.forget();
+  assert.match(await run(kit, "calendar__list_events"), /can't be reached/);
+  assert.match(await run(kit, "calendar__list_events"), /ok$/);
 });
 
 test("a change is only a card, until that card's own yes, and then it's done once", async () => {
@@ -191,6 +211,38 @@ test("a yes that got no answer isn't called done, or done again", async () => {
   s.says(() => text("held"));
   assert.match(await run(kit, "do_it", {}, turn("Do it (1)")), /it may be done/);
   assert.equal(s.calls.length, 1);
+});
+
+test("only a real answer to that call counts as done, and nothing unclear is sent again", async () => {
+  for (const unclear of [{ status: 202 }, { status: 204 }, { status: 400 }, { status: 500 }, { raw: { id: 999, result: { content: [] } } }, { raw: {} }, { raw: { result: {} } }, { raw: { error: { code: -32603, message: "broke halfway" } } }]) {
+    const s = await service(), kit = await connect(s.settings);
+    await run(kit, "calendar__block_time", { title: "First" });
+    s.says(() => unclear);
+    assert.match(await run(kit, "do_it", {}, turn("Do it (1)")), /may or may not be done/, JSON.stringify(unclear));
+    s.says(() => text("held"));
+    assert.match(await run(kit, "do_it", {}, turn("Do it (1)")), /it may be done/, JSON.stringify(unclear));
+    assert.equal(s.calls.length, 1, JSON.stringify(unclear));
+  }
+  const s = await service(), kit = await connect(s.settings);
+  await run(kit, "calendar__block_time", { title: "First" });
+  s.says(() => ({ raw: { error: { code: -32602, message: "no such calendar" } } }));
+  assert.match(await run(kit, "do_it", {}, turn("Do it (1)")), /it wasn't done/);
+});
+
+test("a yes whose session was let go of still does it, once", async () => {
+  const s = await service(), kit = await connect(s.settings);
+  await run(kit, "calendar__block_time", { title: "First" });
+  s.forget();
+  assert.match(await run(kit, "do_it", {}, turn("Do it (1)")), /^Done/);
+  assert.equal(s.calls.length, 1);
+});
+
+test("an answer that comes after its turn has ended leaves nothing for later cards", async () => {
+  const s = await service(), kit = await connect(s.settings), later = turn();
+  s.says(() => text([{ id: "cal-1", name: "Family" }]));
+  await run(kit, "calendar__list_events", {}, turn("", { over: () => true }));
+  await run(kit, "calendar__block_time", { calendar: "cal-1" }, later);
+  assert.match(later.cards[0].question, /calendar: cal-1$/);
 });
 
 test("a yes that's refused says so, and one that's a day old does nothing", async () => {

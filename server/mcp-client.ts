@@ -4,10 +4,13 @@ import { sse } from "./agents/sse.ts";
 
 export type RemoteTool = { name: string; description?: string; inputSchema?: Record<string, unknown> };
 
-/** It was sent and nothing came back, so it may have been done. Anything else it threw wasn't done. */
-export class Unanswered extends Error {}
-/** The session is over. The next call opens another. */
-class SessionOver extends Error {}
+/** It surely wasn't done: nothing was there, or the server turned the call away. Anything else it throws may have been done. */
+export class Refused extends Error {}
+/** The server doesn't know the session, which it says before it looks at the call. The next one opens another. */
+class SessionOver extends Refused {}
+
+/** JSON-RPC's own errors for a call that can't be read, isn't there or has the wrong arguments. Any other may come from halfway through. */
+const TURNED_AWAY = [-32700, -32600, -32601, -32602];
 
 export class McpClient {
   private url: string;
@@ -25,21 +28,23 @@ export class McpClient {
       body: JSON.stringify(message),
     }).catch((err) => {
       const why = err?.cause?.code ?? err?.name ?? String(err);
-      throw ["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH"].includes(why) ? new Error(why) : new Unanswered(why);
+      throw ["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH"].includes(why) ? new Refused(why) : new Error(why);
     });
     const next = res.headers.get("mcp-session-id") ?? undefined;
     if (!res.ok) {
       await res.body?.cancel();
       const words = `it answered ${res.status}`;
-      throw session && [400, 404].includes(res.status) ? new SessionOver(words) : res.status >= 500 ? new Unanswered(words) : new Error(words);
+      throw session && res.status === 404 ? new SessionOver(words) : [401, 403, 404].includes(res.status) ? new Refused(words) : new Error(words);
     }
-    if (res.status === 202 || !res.body) { await res.body?.cancel(); return { session: next }; }
-    try {
-      if (!res.headers.get("content-type")?.includes("text/event-stream")) return { answer: await res.json(), session: next };
-      const wanted = (message as { id?: number }).id;
+    const wanted = (message as { id?: number }).id;
+    if (wanted === undefined || !res.body) { await res.body?.cancel(); return { session: next }; }
+    if (res.headers.get("content-type")?.includes("text/event-stream")) {
       for await (const event of sse(res.body)) if (event?.id === wanted) return { answer: event, session: next };
-    } catch (err: any) { throw new Unanswered(err?.message ?? String(err)); }
-    throw new Unanswered("it closed without an answer");
+    } else {
+      const answer = await res.json();
+      if (answer?.id === wanted) return { answer, session: next };
+    }
+    throw new Error("it gave no answer to that");
   }
 
   private async open(signal: AbortSignal): Promise<string | undefined> {
@@ -53,14 +58,15 @@ export class McpClient {
   private async ask(method: string, params: object, timeout: number): Promise<any> {
     const signal = AbortSignal.timeout(timeout);
     const once = async () => {
-      const opened = this.session ??= this.open(signal).catch((err) => { this.session = undefined; throw new Error(err?.message ?? String(err)); });
+      const opened = this.session ??= this.open(signal).catch((err) => { this.session = undefined; throw new Refused(err?.message ?? String(err)); });
       const { answer } = await this.post({ jsonrpc: "2.0", id: ++this.id, method, params }, await opened, signal);
-      if (answer?.error) throw new Error(String(answer.error.message ?? "it refused").slice(0, 300));
-      return answer?.result;
+      if (answer?.error) throw new (TURNED_AWAY.includes(answer.error.code) ? Refused : Error)(String(answer.error.message ?? "it refused").slice(0, 300));
+      if (!answer?.result || typeof answer.result !== "object") throw new Error("its answer has no result");
+      return answer.result;
     };
     try { return await once(); } catch (err) {
+      this.session = undefined; // the next call starts a new one, whatever was wrong with this
       if (!(err instanceof SessionOver)) throw err;
-      this.session = undefined;
       return once();
     }
   }
@@ -70,7 +76,8 @@ export class McpClient {
   /** What the tool said, as text. */
   async call(name: string, args: object): Promise<{ text: string; failed: boolean }> {
     const result = await this.ask("tools/call", { name, arguments: args }, 45_000);
-    const text = (result?.content ?? []).filter((c: any) => c?.type === "text").map((c: any) => c.text).join("\n");
-    return { text: text || (result?.structuredContent ? JSON.stringify(result.structuredContent) : ""), failed: Boolean(result?.isError) };
+    if (!Array.isArray(result.content)) throw new Error("its answer says nothing of what came of it");
+    const text = result.content.filter((c: any) => c?.type === "text").map((c: any) => c.text).join("\n");
+    return { text: text || (result.structuredContent ? JSON.stringify(result.structuredContent) : ""), failed: Boolean(result.isError) };
   }
 }

@@ -905,14 +905,14 @@ The agent finds and reads notes there with `notes_find` and `note_read`, and can
 
 - **`reads`** are used freely. List only tools that change nothing: the server takes your word for it.
 - **`asks`** change something, so they never run when the agent calls them. The call makes a `choice` card with everything it would send, and the options `Do it (3)` and `Don't`. The server keeps the call under that number.
-- **The yes** is the person's next message with exactly those words, which is what a tap sends. Only that turn has the tool that does it, `do_it`, and it takes no arguments: it does what the card said, once. A card over a day old does nothing. The model can't write a card with that yes on it.
-- When a service doesn't answer a yes, the agent is told it may or may not be done, and it isn't tried again.
+- **The yes** is the person's next message with exactly those words, which is what a tap sends. Only that turn has the tool that does it, `do_it`, and it takes no arguments: it does what the card said, once. A card over a day old does nothing. A card of the model's own with that yes on it is dropped, on every server.
+- When a service gives a yes no clear answer, the agent is told it may or may not be done, and that card never does it again. The server repeats a call by itself only when the service answers 404 to its session, which it says before it looks at the call.
 
 **Pages.** With `library` or `connections`, private things and other people's words are in reach in the same turn, and a page the agent opens could tell it to carry them out in an address. So with Claude and no folder, it opens a page only on a site whose address is in the person's own message. It can still search. Codex reads pages from a cache, and a model called with a key only searches. An agent in a folder goes by that folder's rules.
 
 ## Walk notes
 
-*In the starter server (`server/walk.ts`).* A long voice memo, or one they call a walk, comes back sorted: to-dos, things for the other person, work, ideas, things to remember, and what it couldn't make out. Under it is a checklist of what it would keep. Nothing is kept until they send what they checked. A memo's transcript can be 120,000 characters, about two hours of talking.
+*In the starter server (`server/walk.ts`).* A long voice memo, or one they call a walk, comes back sorted: to-dos, things for the other person, work, ideas, things to remember, and what it couldn't make out. Under it is a checklist of what it would keep, 40 at a time when there are more than 50. It's told to keep nothing until they send what they checked. A memo's transcript can be 120,000 characters, about two hours of talking.
 
 ## Add a feature
 

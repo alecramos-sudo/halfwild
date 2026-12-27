@@ -4,7 +4,7 @@
 // It keeps what it's asked to keep, and what they plainly want kept. The newest go along with every
 // message, up to a limit; the rest it looks up. They can ask what it knows, change it, or have it forget.
 
-import { createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { AgentTool } from "./agents/agent.ts";
@@ -13,6 +13,8 @@ import { cut, type Row } from "./store.ts";
 
 /** The most of one that's kept, and of them all that goes along with a message. */
 const MOST = 600, CARRIED = 4000;
+/** How many one look answers with. */
+const PAGE = 60;
 export const KINDS = ["fact", "preference", "person", "plan", "note"] as const;
 type Kind = (typeof KINDS)[number];
 export type Memory = { id: string; kind: Kind; text: string; at: string };
@@ -28,17 +30,18 @@ export class Memories implements Kit {
 
   private read = (r: Row): Memory => ({ id: r.id, kind: r.kind, text: r.text, at: r.updated_at });
 
-  list(limit = 500): Memory[] {
-    return (this.db.prepare(`select * from memories order by updated_at desc, rowid desc limit ?`).all(limit) as Row[]).map(this.read);
+  /** All of them, newest first. */
+  list(): Memory[] {
+    return (this.db.prepare(`select * from memories order by updated_at desc, rowid desc`).all() as Row[]).map(this.read);
   }
 
   /** Keeps one, or changes the one with `id`. The same words again are the same one. */
   keep({ id, kind, text, threadId }: { id?: string; kind: Kind; text: string; threadId?: string }): Memory | undefined {
     const words = cut(text.replace(/\s+/g, " ").trim(), MOST), now = new Date().toISOString();
     if (!words) return undefined;
-    const known = id && this.db.prepare(`select id from memories where id = ?`).get(id);
-    if (id && !known) return undefined;
-    const key = id ?? "k-" + createHash("sha256").update(words.toLowerCase()).digest("hex").slice(0, 10);
+    const all = this.list();
+    if (id && !all.some((m) => m.id === id)) return undefined;
+    const key = id ?? all.find((m) => m.text.toLowerCase() === words.toLowerCase())?.id ?? `k-${randomBytes(5).toString("hex")}`;
     this.db.prepare(`insert into memories values (?, ?, ?, ?, ?, ?)
       on conflict (id) do update set kind = excluded.kind, text = excluded.text, updated_at = excluded.updated_at`).run(key, kind, words, threadId ?? null, now, now);
     return { id: key, kind, text: words, at: now };
@@ -90,10 +93,13 @@ ${carried.join("\n")}` : ""}`;
       {
         name: "recall", group: "Memory", status: "Remembering",
         description: "Look up what you remember, by words in it. With no words, everything, newest first.",
-        shape: { words: z.string().optional().describe("One or two words that are likely in it.") },
-        run: ({ words }: { words?: string }) => {
-          const found = words?.trim() ? this.find(words) : this.list();
-          return found.length ? found.slice(0, 60).map(line).join("\n") : "Nothing about that.";
+        shape: {
+          words: z.string().optional().describe("One or two words that are likely in it."),
+          skip: z.number().int().min(0).optional().describe("How many to pass over, for the ones after them."),
+        },
+        run: ({ words, skip = 0 }: { words?: string; skip?: number }) => {
+          const found = words?.trim() ? this.find(words) : this.list(), page = found.slice(skip, skip + PAGE), left = found.length - skip - page.length;
+          return page.length ? page.map(line).join("\n") + (left > 0 ? `\n(${left} more: skip ${skip + PAGE})` : "") : "Nothing about that.";
         },
       },
       {

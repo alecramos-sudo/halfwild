@@ -115,9 +115,9 @@ A Claude or ChatGPT plan is for one person, and both companies say not to share 
 It remembers what you ask it to, on your Mac. Two more things are yours to turn on, in `server/config.json`. [CONTRACT.md](CONTRACT.md) shows what goes in each one.
 
 - **Your notes** (Their notes): a folder of Markdown files it can look things up in and never change.
-- **Your services** (Connections): a calendar, or anything else with an MCP server. You name each tool it may use. One that changes something only shows you a card, and happens when you tap **Do it**.
+- **Your services** (Connections): a calendar, or anything else with an MCP server. You name each tool it may use. For one that changes something your agent only shows you a card, and it can do just that once you tap **Do it**.
 
-Start the server again after a change: `./halfwild server --background`. Whatever it looks up goes to the company behind your agent, like the rest of your messages. With either one on, Claude opens a web page only when you send its address.
+Start the server again after a change: `./halfwild server --background`. Whatever it looks up goes to the company behind your agent, like the rest of your messages. With either one on, Claude opens a web page only when you send its address, unless it works in a folder: then the folder's own rules say.
 
 ## Notifications
 
