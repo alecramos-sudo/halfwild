@@ -9,6 +9,7 @@ import { readFileSync, existsSync, writeFileSync, renameSync, statSync } from "n
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { ApnsConfig } from "./apns.ts";
+import type { Peer } from "./handoffs.ts";
 import { clip, hide, logError } from "./log.ts";
 
 export const serverDir = import.meta.dirname;
@@ -56,6 +57,12 @@ export type Config = {
   /** From before "agent": "fake", or a Claude model. Read when there's no "agent". */
   model?: string;
   agent?: AgentSettings;
+  /** Every agent the phone may switch to, `agent` among them (agents/choices.ts). Made on the Mac only. */
+  agents?: AgentSettings[];
+  /** The other person's server on this Mac, to hand work to (handoffs.ts). */
+  peer?: Peer;
+  /** What the background server goes by, when two on one Mac have the same name. Left out, it's `scheme`. */
+  service?: string;
   port: number;
   /** The simulator's HTTPS port; one after `port` when left out. */
   httpsPort?: number;
@@ -75,6 +82,7 @@ export function loadConfig(): Config {
   const config = JSON.parse(readFileSync(file("config.json"), "utf8")) as Config;
   hide(config.token);
   hide(config.macToken);
+  hide(config.peer?.token);
   hidePassed(config);
   return config;
 }
@@ -151,6 +159,9 @@ export const httpsPort = (config: Pick<Config, "port" | "httpsPort">) => config.
 export function cleanHost(input: string): string {
   return input.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/[/?#].*$/, "").trim();
 }
+
+/** The background server's name for launchd. bg_label in `halfwild` says the same. */
+export const serviceLabel = ({ service, scheme }: Pick<Config, "service" | "scheme">) => `local.halfwild.${service || scheme}.server`;
 
 /** True when the address is this computer, for testing on the simulator. */
 export const isLocalHost = (host: string | undefined) => /^(localhost|127\.0\.0\.1)(:|$)/.test(host ?? "localhost");

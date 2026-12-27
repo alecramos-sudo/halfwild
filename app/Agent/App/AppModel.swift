@@ -25,6 +25,12 @@ final class AppModel {
     private(set) var mac: MacInfo?
     /// The model it answers with, for a server that names no agent.
     private(set) var modelName: String?
+    /// The other person on that Mac, whom work can be handed to.
+    private(set) var peer: Health.Peer?
+    /// Who can answer, once Settings has asked; the one being switched to; and why the last switch didn't happen.
+    private(set) var agents: [AgentChoice] = []
+    private(set) var switchingTo: String?
+    private(set) var switchTrouble: String?
     /// The welcome's scene on its way up into the thinking island, until the island folds.
     private(set) var arrival: IslandArrival?
     /// Paired, and the agent never got to say hello (the app was closed as it woke, or it couldn't
@@ -200,6 +206,8 @@ final class AppModel {
         heldOutbox = Set(queuedAsks.values.joined().map(\.clientId))
         // The features this server listed last time, so the controls match before health answers.
         features = client is FixtureBrainClient ? .practice : liveHost.flatMap { Features.kept(for: $0, in: defaults) } ?? .unknown
+        // Whom to hand work to is only known once health says.
+        peer = client is FixtureBrainClient ? FixtureBrainClient.peer : nil
         // The To-dos as last seen, so the tab draws with no signal.
         agentReminders = nil
         restoreTodos()
@@ -505,6 +513,9 @@ final class AppModel {
         probing = nil
         reach = .unknown
         refusal = nil
+        agents = []
+        switchingTo = nil
+        switchTrouble = nil
         if !(next is LiveBrainClient) {
             agent = nil
             mac = nil
@@ -863,6 +874,7 @@ final class AppModel {
     private func takeFeatures(from health: Health) {
         agent = health.agent
         mac = health.mac
+        peer = health.peer
         modelName = health.model
         let next = features.updated(from: health)
         if next != features { features = next }
@@ -870,6 +882,45 @@ final class AppModel {
             Features.keep(next, for: liveHost, in: defaults)
             mac?.keepCommand(for: liveHost, in: defaults)
         }
+    }
+
+    // MARK: Who answers
+
+    /// The list for Settings. Without one there's nothing to pick.
+    func loadAgents() async {
+        guard has(.agents) else { return agents = [] }
+        let current = generation
+        guard let list = try? await client.agents(), current == generation, switchingTo == nil else { return }
+        agents = list
+    }
+
+    /// Another agent answers from here on, once the Mac says it can. When it can't, the old one stays.
+    func answer(with choice: AgentChoice) async {
+        guard !choice.current, switchingTo == nil else { return }
+        let current = generation
+        switchingTo = choice.id
+        switchTrouble = nil
+        do {
+            let list = try await client.chooseAgent(id: choice.id)
+            guard current == generation else { return }
+            agents = list
+            if let health = try? await client.health(), current == generation { takeFeatures(from: health) }
+        } catch {
+            guard current == generation else { return }
+            // The Mac's own reason, when it gave one.
+            if case BrainError.server(_, let reason?) = error { switchTrouble = reason }
+            else { switchTrouble = "That didn’t go through, so nothing changed. Try again in a moment." }
+        }
+        switchingTo = nil
+    }
+
+    // MARK: Handing over
+
+    /// Asks the agent, in that thread, to hand it to the other person. The agent writes what they need to know.
+    func handOff(_ thread: ThreadSummary) {
+        guard has(.handoffs), let peer else { return }
+        open(threadID: thread.id)
+        send("Hand this over to \(peer.name).", in: thread.id)
     }
 
     private func setReach(_ next: Reach) {

@@ -27,6 +27,12 @@ export class AgentState {
     this.giveUp = giveUp;
   }
 
+  /** Another agent answers now, and `problem` is what its check just said. */
+  use(agent: Agent, problem?: Failure) {
+    this.agent = agent;
+    this.last = { problem, at: Date.now() };
+  }
+
   /** Runs the check, or joins the one running. Answers the problem, or nothing when it's ready. */
   check(): Promise<Failure | undefined> {
     return (this.going ??= this.look().finally(() => { this.going = undefined; }));

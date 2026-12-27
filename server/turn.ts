@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { agentSettings, file, type Config, DEFAULT_REPLIES } from "./config.ts";
+import { agentSettings, file, type AgentSettings, type Config, DEFAULT_REPLIES } from "./config.ts";
 import { HELLO, cut, plainWords, type Quote, type Store, type Row } from "./store.ts";
 import { AgentError, SessionLost, onStop, type Agent, type AgentEvent, type AgentTool, type Code, type Turn, type Variant } from "./agents/agent.ts";
 import { agentKey, makeAgent } from "./agents/index.ts";
@@ -24,6 +24,7 @@ import { CARD_RULES, cardNotes, cards, visible } from "./cards.ts";
 import { firstWords, nameIn, NAME_NOTE, ONLY_A_NAME } from "./names.ts";
 import { noMedia, ownWords, personText, preview, memoNote, type Media } from "./media.ts";
 import { dueIn, todoTools, timeNote, TODO_RULES, type Todos } from "./todos.ts";
+import { handoffRules, handoffTools, type Handoffs } from "./handoffs.ts";
 import { zoneFrom, type Zone } from "./zone.ts";
 import { mac } from "./mac.ts";
 import { log, logError } from "./log.ts";
@@ -69,6 +70,8 @@ export type TurnExtras = {
   /** Gives the agent its to-do tools; `todosChanged` hears when one of them changed the list. */
   todos?: Todos;
   todosChanged?: () => void;
+  /** Gives it the tool to hand work to the other person, when there is one. */
+  handoffs?: Handoffs;
   /** The same tools for an agent that runs as its own program. */
   toolServer?: ToolServer;
   hooks?: TurnHooks;
@@ -179,7 +182,8 @@ class Job {
 }
 
 export class Turns {
-  readonly agent: Agent;
+  /** Who answers now. `use` changes it. */
+  agent: Agent;
   private jobs = new Map<string, Job>(); // clientId -> the send waiting or running
   private lanes = new Map<string, Promise<void>>(); // threadId -> the last job in its line
 
@@ -196,6 +200,16 @@ export class Turns {
     this.extras = extras;
     this.agent = extras.agent ?? makeAgent(agentSettings(config));
     this.agentKey = agentKey(agentSettings(config));
+  }
+
+  /** A send is waiting or being answered. */
+  get busy() { return this.jobs.size > 0; }
+
+  /** Another agent answers from here on. Only between turns: one that's going keeps the agent it began with. */
+  use(agent: Agent, settings: AgentSettings) {
+    if (this.busy) throw new Error("A turn is still going.");
+    this.agent = agent;
+    this.agentKey = agentKey(settings);
   }
 
   /** The practice agent answers now. What's said with it is kept from a real one. */
@@ -361,6 +375,7 @@ export class Turns {
       !this.agent.folder && this.agent.can.web ? "You can search the web and read pages when that helps." : "",
       CARD_RULES,
       tools.length ? TODO_RULES : "",
+      tools.length && this.extras.handoffs ? handoffRules(this.extras.handoffs.peer) : "",
     ].filter(Boolean).join("\n");
   }
 
@@ -404,6 +419,8 @@ export class Turns {
         const photos = m.images ? JSON.parse(m.images).length : 0;
         const marker = (m.quote ? quoteMark(JSON.parse(m.quote)) : "") + (photos ? photoMark(photos, JSON.parse(m.image_text ?? "[]")) : "");
         if (m.role === "person") return { role: "person", text: marker + (m.text ?? "") };
+        const handed = this.extras.handoffs?.note(m);
+        if (handed) return { role: "agent", text: handed };
         const given = m.cards ? cardNotes(JSON.parse(m.cards), !m.markdown) : "";
         return { role: "agent", text: [m.markdown, given].filter(Boolean).join("\n\n") };
       }),
@@ -464,7 +481,8 @@ export class Turns {
     // The to-do tools, bound to this turn: their cards go under this reply.
     const home = job.purpose === "proof" ? "messages" : job.threadId;
     let over = false;
-    const tools = (this.extras.todos && this.agent.can.tools ? todoTools(this.extras.todos, {
+    const { handoffs } = this.extras;
+    const tools = [...(this.extras.todos && this.agent.can.tools ? todoTools(this.extras.todos, {
       turnId: job.clientId,
       threadId: home,
       threadTitle: this.store.thread(home)?.title ?? "",
@@ -473,7 +491,7 @@ export class Turns {
       // A turn that ran twice, because its session was lost, may have done the same thing twice.
       card: (c) => { if (!job.toolCards.some((have) => isDeepStrictEqual(have, c))) job.toolCards.push(c); },
       changed: this.extras.todosChanged ?? (() => {}),
-    }) : []).map((t): AgentTool => ({ ...t, run: (args) => (over ? "This turn is over, so nothing was changed." : t.run(args)) }));
+    }) : []), ...(handoffs && this.agent.can.tools && job.purpose === "reply" ? handoffTools(handoffs, { turnId: job.clientId, zone: job.zone }) : [])].map((t): AgentTool => ({ ...t, run: (args) => (over ? "This turn is over, so nothing was changed." : t.run(args)) }));
 
     let raw = "";
     let preamble = ""; // what was said before a tool, kept in case nothing comes after it

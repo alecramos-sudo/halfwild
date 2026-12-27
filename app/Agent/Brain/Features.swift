@@ -26,10 +26,16 @@ struct Features: Equatable, Sendable {
         case move
         /// The agent comes back to a message later.
         case followUp
+        /// Work handed to the other person on the same Mac.
+        case handoffs
+        /// More than one agent to pick from, for who answers.
+        case agents
     }
 
     /// The four actions in a message's long-press menu.
     static let messageActions: Set<Name> = [.reactions, .branch, .move, .followUp]
+    /// What only a server that names it has: never by the 404 rule.
+    private static let onlyListed: Set<Name> = [.handoffs, .agents]
     /// The one name for all four, from a server made before they were split.
     private static let allActions = "messageActions"
 
@@ -42,7 +48,7 @@ struct Features: Equatable, Sendable {
     func has(_ name: Name) -> Bool {
         if missing.contains(name) { return false }
         let action = Self.messageActions.contains(name)
-        guard let listed else { return !action }
+        guard let listed else { return !action && !Self.onlyListed.contains(name) }
         return listed.contains(name.rawValue) || (action && listed.contains(Self.allActions))
     }
 
@@ -52,9 +58,9 @@ struct Features: Equatable, Sendable {
     /// A server not heard from yet: the 404 rule.
     static let unknown = Features(listed: nil)
     /// Practice data answers what this repo's server answers: of the message actions, branching
-    /// alone, so practice shows the app a stranger's own server will give them.
+    /// alone, so practice shows the app a stranger's own server will give them. One agent plays them all.
     static let practice = Features(listed: Set(Name.allCases.map(\.rawValue))
-        .subtracting([Name.reactions, .move, .followUp].map(\.rawValue)))
+        .subtracting([Name.reactions, .move, .followUp, .agents].map(\.rawValue)))
 
     /// The list GET health sent, kept as the server's own word; nil keeps the 404 rule.
     init(listed: Set<String>?, missing: Set<Name> = []) {

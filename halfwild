@@ -7,6 +7,7 @@
 #   ./halfwild ~/robin      the same, with an agent you already have in a folder
 #   ./halfwild key          a new key for the agent that answers
 #   ./halfwild agent        another agent (the old one stays until the new works)
+#   ./halfwild agents       who your phone can switch between, and removing one
 #   ./halfwild access       what an agent in a folder may do there
 #   ./halfwild limit 50     the most replies in a day
 #   ./halfwild phones       phones that can talk to your agent, and removing one
@@ -213,7 +214,7 @@ model_line() {
   else print -r -- "Model: $1 (each reply bills your Anthropic key)"; fi
 }
 # The background server's launchd label, and whether it's loaded.
-bg_label() { print -r -- "local.halfwild.$(cfg scheme).server" }
+bg_label() { local own=$(cfg service); print -r -- "local.halfwild.${own:-$(cfg scheme)}.server" }
 bg_running() { launchctl print gui/$UID/$(bg_label) >/dev/null 2>&1 }
 
 node_ok() {
@@ -1217,7 +1218,7 @@ usage() {
 # The command someone probably meant: the one that needs the fewest letters changed.
 closest() {
   awk -v typed="$1" 'BEGIN {
-    n = split("key agent access limit phones phone sim server pair push doctor verify setup help status", all, " ")
+    n = split("key agent agents access limit phones phone sim server pair push doctor verify setup help status", all, " ")
     best = 99
     for (c = 1; c <= n; c++) {
       word = all[c]; m = length(typed); k = length(word)
@@ -1247,7 +1248,7 @@ esac
 (( $# )) && shift
 case $cmd in
   guide) guide guide "$@" ;;
-  key|agent|access|limit|phones) guide $cmd "$@" ;;
+  key|agent|agents|access|limit|phones) guide $cmd "$@" ;;
   status) guide guide "$@" ;;
   doctor) doctor ;;
   setup) setup "$@" ;;

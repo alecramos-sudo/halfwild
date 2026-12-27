@@ -20,6 +20,7 @@ enum FixtureScripts {
         if let answer = choiceAnswers.first(where: { text == $0.key.lowercased() }) { return short(answer.value) }
         // Six reminder cards in one reply, for the reminder deck.
         if text.contains("plan my day") { return FixtureDay.script(now: .now) }
+        if text.hasPrefix("hand this over") { return handOff }
         if text.contains("fail") || text.contains("error") { return failure }
         // Before the broad words below: "chart my week", "remind me to get coffee".
         if text.contains("chart") { return chart }
@@ -39,6 +40,15 @@ enum FixtureScripts {
         if text.contains("reflect") { return longReflection }
         if isMessages { return messagesReply() }
         return [specFollowUp, planningChoice][sendIndex % 2]
+    }
+
+    /// "Hand off to Sam", from a thread's menu.
+    private static var handOff: Script {
+        Script(steps: [
+            status(0.5, "Handing it to Sam", tool: "Hand-offs"),
+            step(0.9, "delta", ["markdown": "Sam has it, with what we settled here. If Sam takes it on, it’s off your plate.", "replace": true]),
+            step(0.3, "done", ["id": "m_" + UUID().uuidString.prefix(8).lowercased(), "durationMs": 1700]),
+        ])
     }
 
     // MARK: Builders

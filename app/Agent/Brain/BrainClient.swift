@@ -5,6 +5,11 @@ import Synchronization
 protocol BrainClient: Sendable {
     func health() async throws -> Health
 
+    /// The agents that can answer, the one that does among them (GET agents).
+    func agents() async throws -> [AgentChoice]
+    /// Another one answers from here on (POST agents/:id). It throws, and nothing changes, when that one can't.
+    func chooseAgent(id: String) async throws -> [AgentChoice]
+
     func threads() async throws -> [ThreadSummary]
     func createThread(title: String?) async throws -> ThreadSummary
     /// PATCH threads/:id: answers the thread as stored after the change.
@@ -93,6 +98,9 @@ protocol BrainClient: Sendable {
 /// Routes past the core, for stand-ins that never meet them: not there.
 extension BrainClient {
     func endActivity(clientId: String) async throws {}
+    // One agent, and no list: an older server, a stand-in, or practice.
+    func agents() async throws -> [AgentChoice] { throw BrainError.notFound }
+    func chooseAgent(id: String) async throws -> [AgentChoice] { throw BrainError.notFound }
     // The message actions: an older server, or a stand-in, hasn't them.
     func move(threadID: String, messageID: String, to: String) async throws -> MoveResult { throw BrainError.notFound }
     func moveMessages(threadID: String, messageIDs: [String], to: String) async throws -> MoveResult { throw BrainError.notFound }

@@ -46,6 +46,17 @@ struct LiveBrainClient: BrainClient {
         _ = try await data(for: request)
     }
 
+    func agents() async throws -> [AgentChoice] {
+        let list: AgentChoices = try await get("agents")
+        return list.agents
+    }
+
+    /// The Mac asks that agent first whether it can answer, which can take a while.
+    func chooseAgent(id: String) async throws -> [AgentChoice] {
+        let list: AgentChoices = try await send("agents/\(id)", method: "POST", body: [String: String](), timeout: 40)
+        return list.agents
+    }
+
     func threads() async throws -> [ThreadSummary] {
         let list: ThreadList = try await get("threads")
         return list.threads

@@ -10,6 +10,7 @@
 //   names.ts       what a thread is called until the person names it
 //   media.ts       photos, files and voice memos: saved, served back, and read to the agent
 //   todos.ts       the to-do list, the agent's tools for it, and a ping at each one's time
+//   handoffs.ts    work passed to and from the other person on this Mac, when there is one
 //   activities.ts  a turn's Live Activity, kept up to date by push once the person leaves the app
 //   apns.ts        pushes through Apple with your own key
 //   log.ts         the log, with keys and tokens taken out
@@ -32,6 +33,8 @@ import { HttpError, body, idFrom, json } from "./http.ts";
 import { saveMedia, saveAudio, serveUpload, Refused, sendBody } from "./media.ts";
 import { mayPass, send as sendPush, replyPayload, wakePayload, type PushKind } from "./apns.ts";
 import { Todos, TodoError, pingName, pingPayload, startPings, stillAhead } from "./todos.ts";
+import { HANDOFF_LIMIT, Handoffs, peerIn, startHandoffs } from "./handoffs.ts";
+import { choices, seats, withAgent } from "./agents/choices.ts";
 import { zoneFrom } from "./zone.ts";
 import { Activities } from "./activities.ts";
 import { daysLeft, ensureCert, trustLine, RENEW_DAYS } from "./tls.ts";
@@ -43,7 +46,7 @@ lockLogs(file("logs"));
 const config = loadConfig();
 const wrong = settingsProblem(config);
 if (wrong) { logError(fromHere(`${wrong} Fix it, then run ./halfwild server.`)); process.exit(1); }
-const agent = makeAgent(agentSettings(config));
+let agent = makeAgent(agentSettings(config));
 // Which model is on comes first, so nobody misses whether replies cost money.
 log(modelLine(agent));
 // ./halfwild's own key. Setup makes it; a config.json from before has none.
@@ -76,9 +79,13 @@ const state = new AgentState(agent, config.name, mac);
  * when the agent can see one and use the other.
  */
 const features = (): string[] => [
+  ...(handoffs && agent.can.tools ? ["handoffs"] : []), ...(choosable().length > 1 ? ["agents"] : []),
   "threads.manage", "search", "branch", ...(agent.can.tools ? ["todos"] : []), ...(agent.can.images ? ["images"] : []),
   "files", "memos", ...(config.apns ? ["liveActivity"] : []),
 ];
+
+/** Who the phone can switch to. HALFWILD_MODEL picks for this run, so then there's nothing to pick. */
+const choosable = () => (process.env.HALFWILD_MODEL ? [] : choices(currentConfig()));
 
 /** What the agent can open. Any other file reaches it by name. */
 const reads = (): string[] => [...(agent.can.images ? ["images"] : []), ...(agent.can.pdfs ? ["pdf"] : []), "text"];
@@ -131,9 +138,14 @@ function todosChanged() {
   wakeTimer = setTimeout(() => pushAll(wakePayload("reminders"), { type: "background" }).catch(logError), 1000);
 }
 
+/** Hand-offs, when config.json has a peer. One that comes in is pushed like a reply nobody was watching for. */
+const peer = peerIn(config);
+const handoffs = peer && new Handoffs(store, peer, (threadId, id, markdown) =>
+  void pushReply({ threadId, clientId: "", id, markdown, fromNotification: false, watched: false }).catch(logError));
+
 const toolServer = new ToolServer();
 const turns = new Turns(store, config, pushReply, {
-  agent, todos, todosChanged, toolServer,
+  agent, todos, todosChanged, handoffs, toolServer,
   limit: dailyReplies,
   // It may have stopped working, so health finds out.
   failed: () => void state.check(),
@@ -153,6 +165,33 @@ const connect = new Connect({
     if (id === "old") changeConfig((c) => { delete c.token; });
   },
 });
+
+/**
+ * The phone picked who answers. It has to be able to before it does, so one that can't changes nothing
+ * and the phone hears why. A reply that's going is left to finish first.
+ */
+let switching = false;
+async function answerWith(id: string) {
+  const seat = seats(currentConfig()).find((s) => s.id === id);
+  if (!seat || !choosable().length) throw new HttpError(410, "That agent isn't on the server.");
+  if (choosable().find((c) => c.id === id)?.current) return;
+  const busy = () => new HttpError(409, `${config.name} is in the middle of something. Try again once it's done.`);
+  if (switching || turns.busy) throw busy();
+  switching = true;
+  try {
+    const next = makeAgent(seat.settings);
+    const problem = await new AgentState(next, config.name, mac).check();
+    if (problem) { next.close?.(); throw new HttpError(409, problem.message); }
+    // One may have begun while it was being checked.
+    if (turns.busy) { next.close?.(); throw busy(); }
+    turns.use(next, seat.settings);
+    state.use(next);
+    changeConfig((c) => { Object.assign(c, withAgent(c, seat.settings)); });
+    agent.close?.();
+    agent = next;
+    log(modelLine(agent));
+  } finally { switching = false; }
+}
 
 // MARK: HTTP
 
@@ -200,6 +239,10 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (!url.pathname.startsWith("/app/v1/")) return json(res, 404, { error: "not found" });
   // The one call a phone makes before it has a token: the code from the link lets it in.
   if (method === "POST" && path === "connect" && !req.headers.authorization) return connect.withCode(req, res);
+  // The other person's server, which can hand something over and nothing else.
+  if (handoffs && method === "POST" && path === "handoffs" && handoffs.knows(req.headers.authorization)) {
+    return json(res, 200, handoffs.receive(await body(req, HANDOFF_LIMIT)));
+  }
   const caller = callerOf(req);
   if (!caller) return json(res, 404, { error: "not found" });
   if (await connect.route(req, res, method, path, caller)) return;
@@ -212,8 +255,15 @@ async function route(req: IncomingMessage, res: ServerResponse) {
 
   if (method === "GET" && path === "health") {
     return json(res, 200, { ok: true, name: config.name, model: agent.model, now: new Date().toISOString(),
-      features: features(), agent: state.health(), reads: reads(), mac,
+      features: features(), agent: state.health(), reads: reads(), mac, ...(handoffs ? { peer: { name: handoffs.peer.name } } : {}),
       ...(caller.id === "mac" ? { code } : {}) });
+  }
+  if (method === "GET" && path === "agents") return json(res, 200, { agents: choosable() });
+  const chosen = path.match(/^agents\/([^/]+)$/);
+  if (chosen && method === "POST") {
+    await read();
+    await answerWith(idFrom(chosen[1]));
+    return json(res, 200, { agents: choosable() });
   }
   if (method === "GET" && path === "threads") {
     return json(res, 200, { threads: store.threads().map(threadJSON) });
@@ -400,6 +450,7 @@ const ready = async (simulator: boolean) => {
   // A to-do's time came: its AGENT_REMINDER alert, with Done, Later and Reply. Only now that the
   // port is ours: a second copy would take pings from the one that's running, and then stop.
   startPings(todos, (row) => pushAll(pingPayload(config.name, todos.json(row)), { type: "alert", collapse: pingName(row) }));
+  if (handoffs) startHandoffs(handoffs);
   log(`${config.name} is listening on port ${PORT} for your phone${simulator ? `, and on https://localhost:${HTTPS} for the simulator` : ""}.`);
   void state.check();
 };
