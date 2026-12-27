@@ -1564,7 +1564,7 @@ static inline int wh_caustic(int2 cell, int slid, float t, float wide) {
 }
 
 /// One pixel of the whale in the hour's light, OKLAB.
-static inline float3 wh_skin(int c, WDDeep D, device const float *field, int2 cell) {
+static inline float3 wh_skin(int c, WDDeep D, device const float *field, int2 cell, bool tall = false) {
     float3 lab = wh_night[c] * D.night + wh_dusk[c] * D.dusk + wh_noon[c] * D.day;
     // Something of the sky's own color in it, so it moves with the real hour.
     float2 sky = c == 1 || c == 3 || c == 12 ? D.K.hor.yz : c == 5 || c == 6 ? D.K.mid.yz : lab.yz;
@@ -1600,7 +1600,7 @@ static inline float3 wh_skin(int c, WDDeep D, device const float *field, int2 ce
         // A fin or a fluke that reaches the stage's foot goes out before it.
         k = min(k, clamp(min(float(68 - cell.y) / 3.0, float(min(cell.x, D.wide - 1 - cell.x) / 2) / 3.0), 0.0, 1.0));
         // Going up, it fades into the island's black a row at a time and is never cut flat by it.
-        if (field[22] > 0.5) k = min(k, clamp(float(cell.y - 29) / 4.0, 0.0, 1.0));
+        if (field[22] > 0.5 && !tall) k = min(k, clamp(float(cell.y - 29) / 4.0, 0.0, 1.0));
     }
     // Under the water at the end: seen through it, darker by the row.
     if (field[7] > 0.0 && cell.y > int(field[7])) { k *= cell.y > int(field[7]) + 1 ? 0.30 : 0.5; }
@@ -1630,7 +1630,9 @@ static inline float3 wh_skin(int c, WDDeep D, device const float *field, int2 ce
     float y = (float(cell.y) + 0.5) * art;
     if (dark && y < night.x - 0.5) return black;
     cell -= int2(field[16], field[17]);
-    if (cell.x < 0 || cell.y < 0 || cell.x >= wide || cell.y > 68) return black;
+    // On the Lock Screen card (CardFilms.swift) there's room over the island's frame for its leap.
+    bool tall = place.w > 2.5;
+    if (cell.x < 0 || cell.y < (tall ? -30 : 0) || cell.x >= wide || cell.y > 68) return black;
 
     WKSky S = wk_sky_state(sun, moon);
     WDDeep D = wd_read(field, wh_deep, S, wk_look(S));
@@ -1647,7 +1649,7 @@ static inline float3 wh_skin(int c, WDDeep D, device const float *field, int2 ce
         // And the sea is over what's under the water.
         if (home && field[7] > 0.0 && cell.y > int(field[7])) return black;
         if (code > 0) {
-            c = wh_skin(code, D, field, cell);
+            c = wh_skin(code, D, field, cell, tall);
             isWhale = true;
         }
     }

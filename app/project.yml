@@ -180,6 +180,8 @@ targets:
         CFBundleDisplayName: $(BRAND_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The moving Lock Screen card's clocks (scripts/make_card_clock.py).
+        UIAppFonts: [CardClockLoop.ttf, CardClockStep.ttf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
