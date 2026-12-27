@@ -35,8 +35,11 @@ export function choices(config: Pick<Config, "agent" | "agents">): Choice[] {
   });
 }
 
-/** `config` with `next` answering, and everyone who answered before still in the list. Practice replies aren't kept. */
+/**
+ * `config` with `next` answering, and everyone who answered before still in the list. Practice replies
+ * aren't kept. With nobody else there's no list at all: an old one could hold what `next` used to be.
+ */
 export function withAgent<C extends Pick<Config, "agent" | "agents">>(config: C, next: AgentSettings): C {
   const agents = seats({ agent: next, agents: seats(config).map((s) => s.settings) }).map((s) => s.settings).filter((s) => s.id !== "fake");
-  return { ...config, agent: next, ...(agents.some((s) => mark(s) !== mark(next)) ? { agents } : {}) };
+  return { ...config, agent: next, agents: agents.some((s) => mark(s) !== mark(next)) ? agents : undefined };
 }

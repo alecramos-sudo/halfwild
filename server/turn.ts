@@ -24,7 +24,7 @@ import { CARD_RULES, cardNotes, cards, visible } from "./cards.ts";
 import { firstWords, nameIn, NAME_NOTE, ONLY_A_NAME } from "./names.ts";
 import { noMedia, ownWords, personText, preview, memoNote, type Media } from "./media.ts";
 import { dueIn, todoTools, timeNote, TODO_RULES, type Todos } from "./todos.ts";
-import { handoffRules, handoffTools, type Draft, type Handoffs } from "./handoffs.ts";
+import { handoffRules, handoffTools, type Draft, type Handoffs, type Received } from "./handoffs.ts";
 import { zoneFrom, type Zone } from "./zone.ts";
 import { mac } from "./mac.ts";
 import { log, logError } from "./log.ts";
@@ -72,6 +72,8 @@ export type TurnExtras = {
   todosChanged?: () => void;
   /** Gives it the tool to hand work to the other person, when there is one. */
   handoffs?: Handoffs;
+  /** What the other person handed over before, which stays their words with or without `handoffs`. */
+  received?: Received;
   /** The same tools for an agent that runs as its own program. */
   toolServer?: ToolServer;
   hooks?: TurnHooks;
@@ -211,6 +213,8 @@ export class Turns {
     this.agent = agent;
     this.agentKey = agentKey(settings);
   }
+
+  private get received() { return this.extras.received ?? this.extras.handoffs?.received; }
 
   /** The practice agent answers now. What's said with it is kept from a real one. */
   private get practice() { return this.agent.id === "fake"; }
@@ -399,7 +403,7 @@ export class Turns {
 
   /** A quote in words, told apart when it's of something the other person handed over. */
   private quoted(quote: Quote, say: (quote: Quote, from?: string) => string): string {
-    return say(quote, this.extras.handoffs?.from(quote.id));
+    return say(quote, this.received?.from(quote.id));
   }
 
   /** Where the job's tools are. With no session to pick up it's a new address, so a turn left behind can't use this one's. */
@@ -424,7 +428,7 @@ export class Turns {
         const photos = m.images ? JSON.parse(m.images).length : 0;
         const marker = (m.quote ? this.quoted(JSON.parse(m.quote), quoteMark) : "") + (photos ? photoMark(photos, JSON.parse(m.image_text ?? "[]")) : "");
         if (m.role === "person") return { role: "person", text: marker + (m.text ?? "") };
-        const handed = this.extras.handoffs?.note(m.id);
+        const handed = this.received?.note(m.id);
         if (handed) return { role: "agent", text: handed };
         const given = m.cards ? cardNotes(JSON.parse(m.cards), !m.markdown) : "";
         return { role: "agent", text: [m.markdown, given].filter(Boolean).join("\n\n") };
@@ -596,9 +600,9 @@ export class Turns {
     if (job.purpose === "reply") this.store.settleName(job.threadId, named?.name);
     const durationMs = Date.now() - started.getTime();
     // The hello keeps the time it began, so it stays above anything sent while it was being said.
-    const id = job.purpose === "proof" ? "" : this.store.addReply(job.threadId, markdown, found, job.clientId, durationMs,
+    const store = () => this.store.addReply(job.threadId, markdown, found, job.clientId, durationMs,
       { practice: this.practice, ...(job.purpose === "hello" ? { at: started } : {}) });
-    handoffs?.add(job.clientId, handing);
+    const id = job.purpose === "proof" ? "" : handoffs ? handoffs.add(job.clientId, handing, store) : store();
     if (id && session) this.store.keepSession(job.threadId, this.agentKey, session, id);
     job.state = "finished";
     job.broadcast("delta", { markdown, replace: true });

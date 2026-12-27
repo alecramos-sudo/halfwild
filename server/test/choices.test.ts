@@ -6,7 +6,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { call, makeHome, send, sleep, startIn, type Running } from "./helpers.ts";
+import { execFileSync } from "node:child_process";
+import { call, makeHome, send, serverDir, sleep, startIn, type Running } from "./helpers.ts";
 import { choices, seats, withAgent } from "../agents/choices.ts";
 import { AgentState } from "../agents/state.ts";
 import { makeAgent } from "../agents/index.ts";
@@ -97,11 +98,11 @@ test("when it can't be saved, the old one still answers everywhere", async () =>
   assert.equal((await list())[0].current, true);
 });
 
-test("a switch, what health says after, and back again", async () => {
-  const [fake, local] = await list();
+test("a switch, and what health says after: practice leaves the list once a real one answers", async () => {
+  const [, local] = await list();
   const res = await call(s, "POST", `agents/${local.id}`, {});
   assert.equal(res.status, 200, res.body.error);
-  assert.deepEqual(res.body.agents.map((a: any) => [a.id, a.current]), [[fake.id, false], [local.id, true]]);
+  assert.deepEqual(res.body.agents.map((a: any) => [a.id, a.current]), [[local.id, true]]);
   assert.equal(saved().agent.provider, "local");
   const { body } = await call(s, "GET", "health");
   assert.equal(body.agent.id, "api");
@@ -136,6 +137,22 @@ test("held to reading on the Mac, it can't be picked with full access again", ()
   assert.equal(choices(now).length, 2);
 });
 
+test("with no other in the list, no old one is left there with what it could do before", () => {
+  const full: AgentSettings = { id: "claude", auth: "key", folder: "/tmp/robin", access: "full" };
+  const held = withAgent({ agent: full, agents: [full] }, { ...full, access: "look" });
+  assert.equal(held.agents, undefined);
+  assert.deepEqual(withAgent(held, { id: "fake" }).agents!.map((a) => a.access), ["look"]);
+});
+
+test("./halfwild setup --model keeps the list the same way", async () => {
+  const made = await makeHome({ model: undefined, agent: { ...openai } });
+  const setup = (...args: string[]) => execFileSync(process.execPath, ["--no-warnings", "setup.ts", ...args], {
+    cwd: serverDir, env: { ...process.env, HALFWILD_HOME: made.home, HALFWILD_MODEL: "", HALFWILD_CLI: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+  const now = () => JSON.parse(readFileSync(join(made.home, "config.json"), "utf8"));
+  setup("--model", "fake");
+  assert.deepEqual([now().agent.id, now().agents], ["fake", [openai]]);
+});
+
 test("the one real agent stays in the list while practice answers", () => {
   const now = withAgent({ agent: plan, agents: undefined as AgentSettings[] | undefined }, { id: "fake" });
   assert.deepEqual(now.agents, [plan]);
@@ -150,7 +167,8 @@ test("a check that was going for the one before says nothing about this one", as
   await sleep(10);
   state.use(agent("New", async () => ({ ok: true })));
   answer({ ok: false, code: "offline" });
-  await old;
+  // A phone that was connecting meanwhile hears about the one that answers now.
+  assert.equal(await old, undefined);
   assert.deepEqual([state.health().label, state.health().state, state.health().problem], ["New", "ready", null]);
 });
 

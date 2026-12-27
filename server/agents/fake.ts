@@ -70,10 +70,13 @@ const AS: Record<string, string> = { pdf: "a PDF", text: "text", image: "a pictu
 /** Whether the words ask for the long, slow reply. "Plan a slow Saturday" (the app suggests it) doesn't. */
 const isSlow = (text: string) => /(?<!\ban? )\bslow\b|\bslow reply\b/i.test(text);
 
-/** "hand over the paint with buy two tins and book the ladder", as hand_off takes it. Nothing for other words. */
-export function fakeHandoff(text: string, history: Turn["history"] = []): { title: string; note: string; todos?: { title: string }[] } | undefined {
+/** "hand over the paint with buy two tins and book the ladder", as hand_off takes it. Nothing for other words. `status`: the tool's, which names who it hands to. */
+export function fakeHandoff(text: string, history: Turn["history"], status: string): { title: string; note: string; todos?: { title: string }[] } | undefined {
   const said = text.trim().replace(/[.!]+$/, "");
-  if (/^hand this over\b/i.test(said)) {
+  const to = said.match(/^hand this over(?: to (.+))?$/i);
+  if (to) {
+    // Someone else than there is to hand to.
+    if (to[1] && !status.endsWith(` ${to[1]}`)) return undefined;
     const last = history.findLast((m) => m.role === "person")?.text.trim();
     return last ? { title: cut(last, 60), note: last } : undefined;
   }
@@ -224,8 +227,8 @@ async function* answer(turn: Turn): AsyncGenerator<AgentEvent> {
     });
   }
 
-  const handed = fakeHandoff(text, turn.history), hand = handed && turn.tools.find((t) => t.name === "hand_off");
-  if (hand && !signal.aborted) {
+  const hand = turn.tools.find((t) => t.name === "hand_off"), handed = hand && fakeHandoff(text, turn.history, hand.status);
+  if (hand && handed && !signal.aborted) {
     yield steps.halfwild(hand);
     handedOver = hand.run(handed);
     await pause(150, signal);

@@ -55,8 +55,9 @@ export class AgentState {
     clearTimeout(timer);
     const problem = answer.ok ? undefined : failure(answer.code, { agent, name: this.name, mac: this.mac }, answer.variant);
     if (!answer.ok) log(`${agent.label} can't answer yet (${answer.code}): ${answer.detail ?? ""}`);
-    // Another one answers by now, so this is about nobody.
-    if (agent === this.agent) this.last = { problem, at: Date.now() };
+    // Another one answers by now, so whoever asked hears about that one.
+    if (agent !== this.agent) return this.check();
+    this.last = { problem, at: Date.now() };
     return problem;
   }
 

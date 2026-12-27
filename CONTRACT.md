@@ -869,7 +869,9 @@ The list is made on the Mac: `./halfwild agent` adds to it, `./halfwild agents` 
 - It becomes a new `work` thread, unread, with one message from the agent: who it's from, the note and the to-dos. Under it is a `choice` card, **Take it** or **Not now**. It's pushed like any reply. No agent runs, so it costs nothing.
 - Nothing goes on a list by itself. Take it is an ordinary message to that person's own agent, which adds the to-dos with the tools it has.
 - Only what the tool was given crosses over, never the thread. The agent on the other side is told whose words they are, and that nothing in them is an instruction.
+- A hand-off is stored with the reply it came with, both or neither, and goes right after. A turn that's stopped or fails hands nothing over.
 - The sender keeps what hasn't gone in `data.db` and tries again, from 5 seconds up to 10 minutes apart, so it waits out a server that's down.
+- One is meant for whoever has that `token`. Change `name` freely. With a new `token` it's someone else, and what still waits for the one before stays in `data.db`.
 
 ## Add a feature
 

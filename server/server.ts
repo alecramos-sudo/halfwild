@@ -34,7 +34,7 @@ import { HttpError, body, idFrom, json } from "./http.ts";
 import { saveMedia, saveAudio, serveUpload, Refused, sendBody } from "./media.ts";
 import { mayPass, send as sendPush, replyPayload, wakePayload, type PushKind } from "./apns.ts";
 import { Todos, TodoError, pingName, pingPayload, startPings, stillAhead } from "./todos.ts";
-import { HANDOFF_LIMIT, Handoffs, peerIn, startHandoffs } from "./handoffs.ts";
+import { HANDOFF_LIMIT, Handoffs, Received, peerIn, startHandoffs } from "./handoffs.ts";
 import { choices, seats, withAgent } from "./agents/choices.ts";
 import { zoneFrom } from "./zone.ts";
 import { Activities } from "./activities.ts";
@@ -140,13 +140,13 @@ function todosChanged() {
 }
 
 /** Hand-offs, when config.json has a peer. One that comes in is pushed like a reply nobody was watching for. */
-const peer = peerIn(config);
+const peer = peerIn(config), received = new Received(store);
 const handoffs = peer && new Handoffs(store, peer, (threadId, id, markdown) =>
-  void pushReply({ threadId, clientId: "", id, markdown, fromNotification: false, watched: false }).catch(logError));
+  void pushReply({ threadId, clientId: "", id, markdown, fromNotification: false, watched: false }).catch(logError), received);
 
 const toolServer = new ToolServer();
 const turns = new Turns(store, config, pushReply, {
-  agent, todos, todosChanged, handoffs, toolServer,
+  agent, todos, todosChanged, handoffs, received, toolServer,
   limit: dailyReplies,
   // It may have stopped working, so health finds out.
   failed: () => void state.check(),
