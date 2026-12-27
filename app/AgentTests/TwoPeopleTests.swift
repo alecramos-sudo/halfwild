@@ -41,17 +41,20 @@ struct TwoPeopleTests {
     /// Kept on the phone like any other change, so it has to come back from there as it was.
     @Test func sharingATodoShowsAtOnceAndReachesTheServer() async throws {
         let milk = AgentReminder(id: "t-0123456789ab", title: "Buy milk")
-        for change in [TodoChange.share("Shared with Sam"), .share(nil)] {
-            #expect(try JSONDecoder().decode(TodoChange.self, from: JSONEncoder().encode(change)) == change)
+        for change in [TodoChange.share("Shared with Sam", tap: "1"), .share(nil, tap: "2")] {
+            let kept = try JSONEncoder().encode(change)
+            #expect(try JSONDecoder().decode(TodoChange.self, from: kept) == change)
+            // An app from before this reads it as a change it knows, that changes nothing.
+            #expect(try #require(JSONSerialization.jsonObject(with: kept) as? [String: Any])["kind"] as? String == "patch")
         }
-        let on = TodoChange.share("Shared with Sam").apply(milk.id, to: [milk])
+        let on = TodoChange.share("Shared with Sam", tap: "1").apply(milk.id, to: [milk])
         #expect(on.map(\.shared) == ["Shared with Sam"])
-        #expect(TodoChange.share(nil).apply(milk.id, to: on).map(\.shared) == [nil])
+        #expect(TodoChange.share(nil, tap: "2").apply(milk.id, to: on).map(\.shared) == [nil])
         let client = StandInClient()
         await client.set(peer: "Sam")
         await client.set(todos: [milk])
-        #expect(try await TodoChange.share("Shared with Sam").send(milk.id, client: client)?.shared == "Shared with Sam")
-        #expect(try await TodoChange.share(nil).send(milk.id, client: client)?.shared == nil)
+        #expect(try await TodoChange.share("Shared with Sam", tap: "1").send(milk.id, client: client)?.shared == "Shared with Sam")
+        #expect(try await TodoChange.share(nil, tap: "2").send(milk.id, client: client)?.shared == nil)
         #expect(await client.log == ["share t-0123456789ab true", "share t-0123456789ab false"])
     }
 

@@ -10,6 +10,7 @@ import { call, makeHome, sleep, startIn, type Running } from "./helpers.ts";
 import { Shared } from "../shared.ts";
 import { Todos, todoTools, typedId } from "../todos.ts";
 import { runTool } from "../agents/tool-server.ts";
+import { Zone } from "../zone.ts";
 
 const token = randomBytes(32).toString("hex");
 let robin: Running, sam: Running;
@@ -153,12 +154,12 @@ test("one that can't be read is left out, and the rest go on", async () => {
   const { a, b, cross, sent } = pair(), id = add(a, "Good");
   await cross();
   const good = sent()[0].todos[0], with_ = (field: string, said: object) => ({ id: "t-aaaaaaaaaaaa", fields: { ...good.fields, [field]: { ...good.fields[field], ...said } } });
-  const bad = [{ id: "../x", fields: good.fields }, { id: "t-aaaaaaaaaaaa" }, null, with_("title", { v: "" }), with_("title", { v: "x".repeat(301) }), with_("due", { v: "whenever" }), with_("state", { v: "gone" }),
-    with_("on", { v: "yes" }), with_("title", { at: [1e12, "0".repeat(16)] }), with_("title", { at: [1, "x' or 1"] }), with_("title", { at: null })];
-  b.shared.receive({ todos: bad });
+  const bad = [{ id: "../x", fields: good.fields }, { id: "t-aaaaaaaaaaaa" }, null, with_("title", { v: "" }), with_("title", { v: "x".repeat(301) }), with_("notes", { v: "" }), with_("due", { v: "whenever" }), with_("state", { v: "gone" }),
+    with_("on", { v: "yes" }), with_("title", { at: [1e16, "0".repeat(16)] }), with_("title", { at: [1, "x' or 1"] }), with_("title", { at: null })];
+  for (let i = 0; i < bad.length; i += 5) b.shared.receive({ todos: bad.slice(i, i + 5) });
   assert.deepEqual(b.todos.list().map((r) => r.id), [id]);
   assert.throws(() => b.shared.receive({ todos: "x" } as any), /can't be read/);
-  assert.throws(() => b.shared.receive({ todos: Array(21).fill(good) } as any), /can't be read/);
+  assert.throws(() => b.shared.receive({ todos: Array(11).fill(good) } as any), /can't be read/);
 });
 
 test("with someone else as the peer, what was shared with the one before doesn't go to them", async () => {
@@ -181,4 +182,97 @@ test("the agent shares one by its id, and its list says so", async () => {
   assert.match(await say("todo_unshare", { id }), /stays on both lists/);
   assert.doesNotMatch(await say("todo_list", {}), /shared/);
   assert.match(await say("todo_share", { id: "t-nope" }), /^Couldn't/);
+});
+
+test("a long title of emoji, and long notes, cross whole", async () => {
+  const { a, b, cross, same } = pair(), title = "\u{1f331}".repeat(300), notes = "n".repeat(50_000);
+  const id = add(a, title, { notes });
+  await cross();
+  assert.deepEqual([b.todos.kept(id)!.title, b.todos.kept(id)!.notes], [title, notes]);
+  a.todos.patch(id, { notes: notes + " and more" });
+  await cross();
+  assert.equal(b.todos.kept(id)!.notes, notes + " and more");
+  same(id);
+  const long = a.todos.create({ title: "Too long", notes: "n".repeat(400_000) });
+  assert.throws(() => a.shared.share(long.id, true), /too long to share/);
+});
+
+test("sharing again wins over anything the other side changed before it heard", async () => {
+  const { a, b, cross, at, same } = pair(), id = add(a, "Start");
+  await cross();
+  for (const title of ["B one", "B two", "B three"]) { b.todos.patch(id, { title }); (b.shared as any).look(id); }
+  a.shared.share(id, false);
+  a.todos.patch(id, { title: "Mine" });
+  a.shared.share(id, true);
+  await cross();
+  assert.equal(at(a, id)![0], "Mine");
+  same(id);
+  b.todos.patch(id, { title: "After that" });
+  await cross();
+  assert.deepEqual([at(a, id)![0], at(b, id)![0]], ["After that", "After that"]);
+});
+
+test("one of this list's own under the same id stays as it is", async () => {
+  const { a, b, cross } = pair();
+  b.todos.create({ clientId: "same", title: "Private to Sam" });
+  const id = add(a, "same");
+  a.todos.patch(id, { title: "Robin's" });
+  await cross();
+  assert.equal(b.todos.kept(id)!.title, "Private to Sam");
+  assert.equal((b.todos.json(b.todos.kept(id)!) as any).shared, undefined);
+});
+
+test("a tap that's sent again after its answer got lost doesn't share it again", async () => {
+  const { a, b, cross } = pair(), { id } = a.todos.create({ title: "Garden" });
+  a.shared.share(id, true, "tap-1");
+  await cross();
+  b.shared.share(id, false, "tap-2");
+  await cross();
+  a.todos.patch(id, { notes: "only mine now" });
+  a.shared.share(id, true, "tap-1");
+  await cross();
+  assert.equal(b.todos.kept(id)!.notes, null);
+  a.shared.share(id, true, "tap-3");
+  await cross();
+  assert.equal(b.todos.kept(id)!.notes, "only mine now");
+});
+
+test("a new peer gets one that's shared with them, unchanged since the last peer had it", async () => {
+  const { a, cross } = pair(), id = add(a, "Ours");
+  await cross();
+  const next = new Shared(a.todos, { name: "Alex", me: "Robin", url: "http://127.0.0.1:1", token: "e".repeat(64) }, () => {});
+  const real = globalThis.fetch, went: any[] = [];
+  globalThis.fetch = (async (_: string, init: any) => { went.push(...JSON.parse(init.body).todos); return new Response("{}"); }) as any;
+  try { next.share(id, true); await next.deliver(); await next.deliver(); } finally { globalThis.fetch = real; }
+  assert.deepEqual(went.map((t) => t.id), [id]);
+});
+
+test("both ping at the very same moment, and a day pings at 9 where each person is", async () => {
+  const { a, b, cross } = pair();
+  b.todos.mornings(new Zone("America/New_York"));
+  a.todos.mornings(new Zone("America/Los_Angeles"));
+  const timed = add(a, "Call", { due: "2030-01-01T17:00:49Z" }), day = add(a, "Bins", { due: "2030-01-01", zone: new Zone("America/Los_Angeles") });
+  await cross();
+  assert.deepEqual([a, b].map((s) => s.todos.kept(timed)!.ping_at), Array(2).fill("2030-01-01T17:00:49.000Z"));
+  assert.deepEqual([a, b].map((s) => s.todos.kept(day)!.ping_at), ["2030-01-01T17:00:00.000Z", "2030-01-01T14:00:00.000Z"]);
+});
+
+test("Undo and Redo on a card leave what the other person changed since, and still undo the rest", async () => {
+  const { a, b, cross, at, same } = pair(), id = add(a, "Start");
+  await cross();
+  const card = { type: "reminder-update", action: "rename", id, title: "Second" };
+  a.todos.change(id, "rename", { title: "Second" });
+  await cross();
+  b.todos.patch(id, { title: "Third" });
+  await cross();
+  a.todos.update(card, "undo");
+  await cross();
+  assert.equal(at(a, id)![0], "Third");
+  same(id);
+  a.todos.change(id, "complete");
+  await cross();
+  a.todos.update({ type: "reminder-update", action: "complete", id }, "undo");
+  await cross();
+  assert.deepEqual([at(b, id)![0], at(b, id)![1]], ["Third", "open"]);
+  same(id);
 });

@@ -144,7 +144,7 @@ extension FixtureBrainClient {
         return try changeReminder(id) { $0.state = .letgo; $0.acting = false }
     }
 
-    func shareReminder(id: String, on: Bool) async throws -> AgentReminder? {
+    func shareReminder(id: String, on: Bool, clientId: String) async throws -> AgentReminder? {
         try await pause(0.2)
         return try changeReminder(id) { $0.shared = on ? "Shared with \(Self.peer.name)" : nil }
     }

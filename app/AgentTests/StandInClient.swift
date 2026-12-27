@@ -52,7 +52,7 @@ actor StandInClient: BrainClient {
     private var choices: [AgentChoice] = []
     private var refusal: String?
 
-    func shareReminder(id: String, on: Bool) async throws -> AgentReminder? {
+    func shareReminder(id: String, on: Bool, clientId: String) async throws -> AgentReminder? {
         log.append("share \(id) \(on)")
         guard let index = todos.firstIndex(where: { $0.id == id }) else { throw BrainError.notFound }
         todos[index].shared = on ? "Shared with \(peer?.name ?? "nobody")" : nil

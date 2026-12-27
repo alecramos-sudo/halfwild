@@ -134,6 +134,8 @@ export type Mirrored = { title?: string; notes?: string | null; due?: string | n
 
 export class Todos {
   db: DatabaseSync;
+  /** Where the phone last said it was, since this server started: a day that comes from another list pings by it. */
+  private here?: Zone;
   /** Words for one that's on someone else's list too (shared.ts). */
   sharedWith: (id: string) => string | undefined = () => undefined;
 
@@ -275,7 +277,7 @@ export class Todos {
     const had = this.kept(id)!, set = (column: string, value: string | null) => this.db.prepare(`update todos set ${column} = ? where id = ?`).run(value, id);
     if (p.title !== undefined) set("title", p.title);
     if (p.notes !== undefined) set("notes", p.notes);
-    if (p.due !== undefined) this.setTime(id, p.due ? readDue(p.due) : null);
+    if (p.due !== undefined) this.setTime(id, p.due ? readDue(p.due, this.here) : null);
     if (p.state === undefined || p.state === had.state) return;
     set("state", p.state);
     set("done_at", p.state === "done" ? new Date().toISOString() : null);
@@ -291,10 +293,12 @@ export class Todos {
 
   /**
    * Takes what a change touched from one side of it to the other. A time that has passed doesn't ping over it,
-   * and a day's to-do pings by the clock where the person is now, wherever the change was made.
+   * and a day's to-do pings by the clock where the person is now, wherever the change was made. On two lists,
+   * what the other person changed since stays as they left it.
    */
   private restore(id: string, from: Row, to: Row, zone?: Zone) {
-    const groups = touched(from, to);
+    const now = this.kept(id)!, shared = this.sharedWith(id);
+    const groups = touched(from, to).filter(([first]) => !shared || now[first] === from[first]);
     for (const k of groups.flat()) this.db.prepare(`update todos set ${k} = ? where id = ?`).run(to[k] ?? null, id);
     if (!groups.some((group) => group[0] !== "title")) return;
     if (zone?.given) this.morning(id, zone);
@@ -367,9 +371,10 @@ export class Todos {
 
   /**
    * The person is in this zone now: a to-do for a day, still to ping, does at 9 in the morning there.
-   * When that has passed there it pings at once. Only the moments are kept, never the zone.
+   * When that has passed there it pings at once. Only the moments are kept in data.db, never the zone.
    */
   mornings(zone: Zone, now = new Date()) {
+    this.here = zone;
     const days = this.db.prepare(`select id from todos where pinged = 0 and length(due) = 10 and ping_at > ?`).all(now.toISOString()) as Row[];
     for (const { id } of days) this.morning(id, zone);
   }

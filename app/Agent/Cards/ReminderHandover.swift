@@ -181,7 +181,7 @@ enum ReminderHandover {
 }
 
 extension TodoChange: Codable {
-    private enum Keys: String, CodingKey { case kind, clientId, title, due, at, moment, nextStep, shared }
+    private enum Keys: String, CodingKey { case kind, clientId, title, due, at, moment, nextStep, shared, tap }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -197,11 +197,14 @@ extension TodoChange: Codable {
         case "reopen": self = .reopen(moment)
         case "letgo": self = .letgo
         case "patch":
+            if let tap = try c.decodeIfPresent(String.self, forKey: .tap) {
+                self = .share(try c.decodeIfPresent(String.self, forKey: .shared), tap: tap)
+                return
+            }
             self = .patch(title: try c.decodeIfPresent(String.self, forKey: .title), due: try c.decodeIfPresent(String.self, forKey: .due),
                           nextStep: try c.decodeIfPresent(String.self, forKey: .nextStep))
         case "remove": self = .remove
         case "stop": self = .stop
-        case "share": self = .share(try c.decodeIfPresent(String.self, forKey: .shared))
         case let kind: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown change \(kind)")
         }
     }
@@ -232,9 +235,12 @@ extension TodoChange: Codable {
             try c.encodeIfPresent(nextStep, forKey: .nextStep)
         case .remove: try c.encode("remove", forKey: .kind)
         case .stop: try c.encode("stop", forKey: .kind)
-        case .share(let words):
-            try c.encode("share", forKey: .kind)
+        case .share(let words, let tap):
+            // As a patch that changes nothing: an app from before sharing, put back on the phone, throws
+            // away the whole outbox over a kind it doesn't know.
+            try c.encode("patch", forKey: .kind)
             try c.encodeIfPresent(words, forKey: .shared)
+            try c.encode(tap, forKey: .tap)
         }
     }
 }

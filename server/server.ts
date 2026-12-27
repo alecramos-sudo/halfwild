@@ -432,7 +432,7 @@ async function reminders(read: () => Promise<Record<string, any>>, res: ServerRe
     case "share":
       if (!shared) return json(res, 404, { error: "not found" });
       if (typeof b.on !== "boolean") throw new HttpError(400, "Sharing a to-do needs on: true or false.");
-      return answer(shared.share(id, b.on));
+      return answer(shared.share(id, b.on, typeof b.clientId === "string" ? b.clientId : undefined));
   }
 }
 

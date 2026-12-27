@@ -172,7 +172,7 @@ struct TodoDetail: View {
 
     /// On the other person's list too: a tap flips it, as Settings' switches do.
     private func share(_ reminder: AgentReminder, with name: String) -> some View {
-        let on = Binding { reminder.shared != nil } set: { model.changeTodo(id, .share($0 ? "Shared with \(name)" : nil)) }
+        let on = Binding { reminder.shared != nil } set: { model.changeTodo(id, .share($0 ? "Shared with \(name)" : nil, tap: UUID().uuidString)) }
         return Button { on.wrappedValue.toggle() } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Share with \(name)").font(.body)
