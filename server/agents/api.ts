@@ -208,10 +208,10 @@ function content(turn: Turn, can: Can, as: { text: (text: string) => object; ima
 }
 
 /** Runs one tool the model asked for. Its arguments come as an object, or as JSON that may not be right. */
-function use(turn: Turn, name: string, given: unknown): { event: AgentEvent; text: string; failed: boolean } {
+async function use(turn: Turn, name: string, given: unknown): Promise<{ event: AgentEvent; text: string; failed: boolean }> {
   const own = turn.tools.find((t) => t.name === name);
   const event = own ? steps.halfwild(own) : steps.working();
-  try { return { event, ...runTool(turn.tools, name, typeof given === "string" ? JSON.parse(given || "{}") : given) }; }
+  try { return { event, ...await runTool(turn.tools, name, typeof given === "string" ? JSON.parse(given || "{}") : given) }; }
   catch { return { event, text: "Those arguments aren't valid JSON.", failed: true }; }
 }
 
@@ -230,7 +230,8 @@ async function* responses({ turn, model, can, call, reply }: Ask, local: boolean
     }) },
   ];
   const tools: object[] = can.tools ? turn.tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: schema(t), strict: false })) : [];
-  if (can.web) tools.push({ type: "web_search" });
+  // With private things in reach it reads pages from OpenAI's cache, and never asks a site for one.
+  if (can.web) tools.push({ type: "web_search", ...(turn.sites ? { external_web_access: false } : {}) });
 
   for (let round = 0; round < ROUNDS; round++) {
     // The last round has to end in an answer. The tools stay listed, since some services refuse a conversation that used tools and lists none.
@@ -277,7 +278,7 @@ async function* responses({ turn, model, can, call, reply }: Ask, local: boolean
     input.push(...output);
     reply.broke();
     for (const c of calls) {
-      const { event, text } = use(turn, c.name, c.arguments);
+      const { event, text } = await use(turn, c.name, c.arguments);
       yield event;
       input.push({ type: "function_call_output", call_id: c.call_id, output: text });
     }
@@ -340,7 +341,7 @@ async function* interactions({ turn, model, can, call, reply }: Ask): AsyncGener
     for (const [i, step] of made.entries()) {
       if (step?.type !== "function_call") continue;
       const given = args[i] ?? step.arguments;
-      const { event, text: said, failed: is_error } = use(turn, step.name, given);
+      const { event, text: said, failed: is_error } = await use(turn, step.name, given);
       yield event;
       try { if (typeof given === "string") step.arguments = JSON.parse(given || "{}"); } catch { step.arguments = {}; }
       back.push({ type: "function_result", name: step.name, call_id: step.id, result: [text(said)], ...(is_error ? { is_error } : {}) });

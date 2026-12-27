@@ -11,6 +11,10 @@
 //   media.ts       photos, files and voice memos: saved, served back, and read to the agent
 //   todos.ts       the to-do list, the agent's tools for it, and a ping at each one's time
 //   handoffs.ts    work passed to and from the other person on this Mac, when there is one
+//   memory.ts      what the agent remembers of its person
+//   library.ts     their own notes, to look things up in
+//   connections.ts their calendar and other services, over MCP
+//   walk.ts        a long memo, sorted
 //   activities.ts  a turn's Live Activity, kept up to date by push once the person leaves the app
 //   apns.ts        pushes through Apple with your own key
 //   log.ts         the log, with keys and tokens taken out
@@ -36,6 +40,10 @@ import { mayPass, send as sendPush, replyPayload, wakePayload, type PushKind } f
 import { Todos, TodoError, pingName, pingPayload, startPings, stillAhead } from "./todos.ts";
 import { HANDOFF_LIMIT, Handoffs, Received, peerIn, startHandoffs } from "./handoffs.ts";
 import { choices, seats, withAgent } from "./agents/choices.ts";
+import { Memories } from "./memory.ts";
+import { Library } from "./library.ts";
+import { Connections } from "./connections.ts";
+import { walkNotes } from "./walk.ts";
 import { zoneFrom } from "./zone.ts";
 import { Activities } from "./activities.ts";
 import { daysLeft, ensureCert, trustLine, RENEW_DAYS } from "./tls.ts";
@@ -144,9 +152,13 @@ const peer = peerIn(config), received = new Received(store);
 const handoffs = peer && new Handoffs(store, peer, (threadId, id, markdown) =>
   void pushReply({ threadId, clientId: "", id, markdown, fromNotification: false, watched: false }).catch(logError), received);
 
+/** More the agent can do, each only when config.json has it. */
+const library = Library.from(config), connections = Connections.from(config, store.db);
+const kits = [new Memories(store.db), ...(library ? [library] : []), ...(connections ? [connections] : []), walkNotes(peer)];
+
 const toolServer = new ToolServer();
 const turns = new Turns(store, config, pushReply, {
-  agent, todos, todosChanged, handoffs, received, toolServer,
+  agent, todos, todosChanged, handoffs, received, kits, toolServer,
   limit: dailyReplies,
   // It may have stopped working, so health finds out.
   failed: () => void state.check(),
@@ -460,6 +472,7 @@ const ready = async (simulator: boolean) => {
   // port is ours: a second copy would take pings from the one that's running, and then stop.
   startPings(todos, (row) => pushAll(pingPayload(config.name, todos.json(row)), { type: "alert", collapse: pingName(row) }));
   if (handoffs) startHandoffs(handoffs);
+  connections?.start();
   log(`${config.name} is listening on port ${PORT} for your phone${simulator ? `, and on https://localhost:${HTTPS} for the simulator` : ""}.`);
   void state.check();
 };

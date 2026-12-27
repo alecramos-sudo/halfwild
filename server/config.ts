@@ -10,6 +10,8 @@ import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { ApnsConfig } from "./apns.ts";
 import type { Peer } from "./handoffs.ts";
+import type { ConnectionSettings } from "./connections.ts";
+import type { LibrarySettings } from "./library.ts";
 import { clip, hide, logError } from "./log.ts";
 
 export const serverDir = import.meta.dirname;
@@ -61,6 +63,10 @@ export type Config = {
   agents?: AgentSettings[];
   /** The other person's server on this Mac, to hand work to (handoffs.ts). */
   peer?: Peer;
+  /** The person's own services the agent may use, tool by tool (connections.ts). */
+  connections?: ConnectionSettings[];
+  /** Their own notes, to look things up in (library.ts). */
+  library?: LibrarySettings;
   /** What the background server goes by, when two on one Mac have the same name. Left out, it's `scheme`. */
   service?: string;
   port: number;

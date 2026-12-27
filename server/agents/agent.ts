@@ -60,7 +60,9 @@ export type AgentTool = {
   group: string;
   description: string;
   shape: ZodRawShape;
-  run: (args: any) => string;
+  /** What it takes, for a tool that's somebody else's: they check it, and `shape` is left empty. */
+  schema?: Record<string, unknown>;
+  run: (args: any) => string | Promise<string>;
 };
 
 export type TurnImage = { path: string; mediaType: string; words: string };
@@ -92,6 +94,12 @@ export type Turn = {
   session?: string;
   /** Halfwild's tools, to run directly. They stop working when the turn ends or is stopped. */
   tools: AgentTool[];
+  /**
+   * The only sites it may open a page on, when private things are in reach: a page it reads could tell
+   * it to carry them out in an address. Left out, any. For an agent with no folder: one in a folder
+   * goes by the person's own rules.
+   */
+  sites?: string[];
   /** The same tools over MCP, for an agent that runs as its own program (tool-server.ts). A turn with no `session` has a new token, so give it to the session you start. */
   toolServer: { url: string; token: string };
   /** For an agent in a folder: where to run, with links already followed. Use this one, since a link can change after it was checked. */

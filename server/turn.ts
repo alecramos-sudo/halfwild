@@ -25,6 +25,7 @@ import { firstWords, nameIn, NAME_NOTE, ONLY_A_NAME } from "./names.ts";
 import { noMedia, ownWords, personText, preview, memoNote, type Media } from "./media.ts";
 import { dueIn, todoTools, timeNote, TODO_RULES, type Todos } from "./todos.ts";
 import { handoffRules, handoffTools, type Draft, type Handoffs, type Received } from "./handoffs.ts";
+import { sitesIn, type Kit } from "./kits.ts";
 import { zoneFrom, type Zone } from "./zone.ts";
 import { mac } from "./mac.ts";
 import { log, logError } from "./log.ts";
@@ -72,6 +73,8 @@ export type TurnExtras = {
   todosChanged?: () => void;
   /** Gives it the tool to hand work to the other person, when there is one. */
   handoffs?: Handoffs;
+  /** More tools, each kind with its own words for the agent. */
+  kits?: Kit[];
   /** What the other person handed over before, which stays their words with or without `handoffs`. */
   received?: Received;
   /** The same tools for an agent that runs as its own program. */
@@ -372,14 +375,20 @@ export class Turns {
 
   // MARK: What the agent is told
 
+  /** Private things are in reach, so it opens only pages the person named. */
+  private get guarded(): boolean { return Boolean(this.extras.kits?.some((kit) => kit.guarded)); }
+
   /** The same words every turn: who it is, how to write a card, its to-do tools. A folder is its own voice. */
   private instructions(tools: AgentTool[]): string {
     return [
       this.agent.folder ? "" : readFileSync(file("persona.md"), "utf8"),
-      !this.agent.folder && this.agent.can.web ? "You can search the web and read pages when that helps." : "",
+      this.agent.folder || !this.agent.can.web ? "" : this.guarded
+        ? "You can search the web when that helps. A page itself you can open only when your person's message has its address, so ask for the link when a search isn't enough. Never put anything private in a search."
+        : "You can search the web and read pages when that helps.",
       CARD_RULES,
       tools.length ? TODO_RULES : "",
       tools.length && this.extras.handoffs ? handoffRules(this.extras.handoffs.peer) : "",
+      ...(tools.length ? (this.extras.kits ?? []).map((kit) => kit.rules()) : []),
     ].filter(Boolean).join("\n");
   }
 
@@ -443,6 +452,7 @@ export class Turns {
         ...(quote ? { quote } : {}),
       },
       session,
+      ...(this.guarded ? { sites: sitesIn(send.text ?? "") } : {}),
       tools,
       toolServer: this.toolAddress(job, !session),
       signal: job.abort.signal,
@@ -491,6 +501,8 @@ export class Turns {
     const home = job.purpose === "proof" ? "messages" : job.threadId;
     let over = false;
     const { handoffs } = this.extras;
+    // A turn that ran twice, because its session was lost, may have done the same thing twice.
+    const card = (c: object) => { if (!job.toolCards.some((have) => isDeepStrictEqual(have, c))) job.toolCards.push(c); };
     const handing: Draft[] = []; // what it hands over, which goes when the reply is in
     const tools = [...(this.extras.todos && this.agent.can.tools ? todoTools(this.extras.todos, {
       turnId: job.clientId,
@@ -498,10 +510,13 @@ export class Turns {
       threadTitle: this.store.thread(home)?.title ?? "",
       messageId: job.personId,
       zone: job.zone,
-      // A turn that ran twice, because its session was lost, may have done the same thing twice.
-      card: (c) => { if (!job.toolCards.some((have) => isDeepStrictEqual(have, c))) job.toolCards.push(c); },
+      card,
       changed: this.extras.todosChanged ?? (() => {}),
-    }) : []), ...(handoffs && this.agent.can.tools && job.purpose === "reply" ? handoffTools(handoffs.peer, { draft: (d) => handing.push(d), zone: job.zone }) : [])].map((t): AgentTool => ({ ...t, run: (args) => (over ? "This turn is over, so nothing was changed." : t.run(args)) }));
+    }) : []), ...(handoffs && this.agent.can.tools && job.purpose === "reply" ? handoffTools(handoffs.peer, { draft: (d) => handing.push(d), zone: job.zone }) : []),
+      ...(this.agent.can.tools && job.purpose === "reply" ? (this.extras.kits ?? []).flatMap((kit) => kit.tools({
+        turnId: job.clientId, threadId: job.threadId, zone: job.zone, said: job.send.text ?? "", card, over: () => over,
+      })) : []),
+    ].map((t): AgentTool => ({ ...t, run: (args) => (over ? "This turn is over, so nothing was changed." : t.run(args)) }));
 
     let raw = "";
     let preamble = ""; // what was said before a tool, kept in case nothing comes after it
