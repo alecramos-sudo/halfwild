@@ -21,6 +21,7 @@ import { createServer as createHttpServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { chmodSync, readFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { agentSettings, changeConfig, currentConfig, dailyReplies, file, home, httpsPort, loadConfig, newToken } from "./config.ts";
 import { Store, cut, threadJSON, messageJSON } from "./store.ts";
 import { Turns, type Reply } from "./turn.ts";
@@ -182,11 +183,19 @@ async function answerWith(id: string) {
     const next = makeAgent(seat.settings);
     const problem = await new AgentState(next, config.name, mac).check();
     if (problem) { next.close?.(); throw new HttpError(409, problem.message); }
-    // One may have begun while it was being checked.
-    if (turns.busy) { next.close?.(); throw busy(); }
+    try {
+      // While it was being checked a reply may have begun, or the Mac may have changed the list.
+      if (turns.busy) throw busy();
+      changeConfig((c) => {
+        const still = seats(c).find((s) => s.id === id);
+        if (!still) throw new HttpError(410, "That agent isn't on the server.");
+        if (!isDeepStrictEqual(still.settings, seat.settings)) throw busy();
+        Object.assign(c, withAgent(c, still.settings));
+      });
+    } catch (err) { next.close?.(); throw err; }
+    // It's saved, so nothing below can leave two of them answering.
     turns.use(next, seat.settings);
     state.use(next);
-    changeConfig((c) => { Object.assign(c, withAgent(c, seat.settings)); });
     agent.close?.();
     agent = next;
     log(modelLine(agent));

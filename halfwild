@@ -585,11 +585,11 @@ setup() {
   fi
 
   step "Your agent"
-  local before=$(cfg scheme) called=$(brand BRAND_NAME) was=$([[ -f $CONFIG ]] && cksum < "$CONFIG")
+  local before=$(cfg scheme) label=$(bg_label) called=$(brand BRAND_NAME) was=$([[ -f $CONFIG ]] && cksum < "$CONFIG")
   (cd "$SERVER" && HALFWILD_CLI=1 node --no-warnings setup.ts "$@") || exit 1
   # The background service goes by the name, so a new name moves it.
-  if [[ -n $before && $before != $(cfg scheme) ]] && launchctl bootout gui/$UID/local.halfwild.$before.server 2>/dev/null; then
-    rm -f ~/Library/LaunchAgents/local.halfwild.$before.server.plist
+  if [[ -n $before && $label != $(bg_label) ]] && launchctl bootout gui/$UID/$label 2>/dev/null; then
+    rm -f ~/Library/LaunchAgents/$label.plist
     server --background
   elif [[ -n $before && $(cksum < "$CONFIG") != $was ]] && bg_running; then
     launchctl kickstart -k gui/$UID/$(bg_label) && print "$(cfg name) started again with that."

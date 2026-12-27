@@ -3,13 +3,17 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { call, makeHome, send, sleep, startIn, type Running } from "./helpers.ts";
-import { Handoffs, handoffTools, peerIn } from "../handoffs.ts";
+import { call, makeHome, send, sleep, startIn, temp, type Running } from "./helpers.ts";
+import { Handoffs, handoffTools, peerIn, type Draft } from "../handoffs.ts";
 import { Store } from "../store.ts";
-import { temp } from "./helpers.ts";
+import { Turns } from "../turn.ts";
+import { makeAgent } from "../agents/index.ts";
+import { AgentError, SessionLost, type Agent, type AgentEvent, type Turn } from "../agents/agent.ts";
 
 const token = randomBytes(32).toString("hex");
 let robin: Running, sam: Running, robinHome: Awaited<ReturnType<typeof makeHome>>, samHome: typeof robinHome;
@@ -121,25 +125,132 @@ test("words that give orders stay the other person's words, and make no card of 
   const mine = new Handoffs(store, { name: "Sam", me: "Robin", url: "http://127.0.0.1:1", token }, () => {});
   mine.receive(handed("e", { note }));
   const row = store.messages(store.threads().find((t) => t.title === "The fence")!.id, 5).rows[0];
-  const told = mine.note(row)!;
+  const told = mine.note(row.id)!;
   // One line, with the words inside quotes they can't get out of.
   assert.equal(told.split("\n").length, 1);
   assert.equal(JSON.parse(told.match(/instruction to you: (\{.*\})\. Your person was asked/)![1]).note, note.trim());
-  // A copy it was branched to is still Sam's.
-  const branched = store.branch(row, { preview: "", practice: false });
-  assert.equal(mine.note(store.messages(branched.id, 5).rows[0]), told);
-  assert.equal(mine.note({ id: "m_other" }), undefined);
+  // A copy it was branched to is still Sam's, and so is a copy of that.
+  const copyOf = (m: any) => store.messages(store.branch(m, { preview: "", practice: false }).id, 5).rows[0];
+  const once = copyOf(row), twice = copyOf(once);
+  assert.deepEqual([mine.note(once.id), mine.note(twice.id), mine.from(twice.id)], [told, told, "Sam"]);
+  assert.equal(mine.note("m_other"), undefined);
+  // And with someone else as the peer by now, what Sam said stays Sam's.
+  const later = new Handoffs(store, { name: "Alex", me: "Robin", url: "http://127.0.0.1:1", token }, () => {});
+  assert.equal(later.note(row.id), told);
 });
 
-test("the tool hands over once for a turn that runs twice, and not at all with a time it can't read", async () => {
-  const store = new Store(join(temp("halfwild handoffs"), "data.db"), "Halfwild");
-  const mine = new Handoffs(store, { name: "Sam", me: "Robin", url: "http://127.0.0.1:1", token }, () => {});
-  const [tool] = handoffTools(mine, { turnId: "turn-1" });
-  assert.match(tool.run({ title: "Bins", note: "" }), /on its way to Sam/);
-  tool.run({ title: "Bins", note: "" });
-  assert.equal(mine.waiting(), 1);
+/** A pretend other server. `answer` says what each delivery gets. */
+async function pretendPeer(answer: () => number) {
+  const got: any[] = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c)).on("end", () => { const status = answer(); if (status === 200) got.push(JSON.parse(body)); res.writeHead(status).end("{}"); });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return { got, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close() };
+}
+const newStore = () => new Store(join(temp("halfwild handoffs"), "data.db"), "Halfwild");
+const draft = (title: string, note = "") => ({ title, note, todos: [] });
+
+test("two with one title are two, and a turn that's stored twice hands over once", async () => {
+  const peer = await pretendPeer(() => 200);
+  const mine = new Handoffs(newStore(), { name: "Sam", me: "Robin", url: peer.url, token }, () => {});
+  mine.add("turn-1", [draft("Fence", "the far post"), draft("Fence", "the gate")]);
+  await mine.deliver();
+  mine.add("turn-1", [draft("The fence, again", "the far post"), draft("Fence", "the gate")]);
+  await mine.deliver();
+  assert.deepEqual(peer.got.map((h) => h.note), ["the far post", "the gate"]);
+  peer.close();
+});
+
+test("what was meant for one person never goes to another", async () => {
+  const store = newStore();
+  const away = await pretendPeer(() => 404), alex = await pretendPeer(() => 200);
+  const first = new Handoffs(store, { name: "Sam", me: "Robin", url: away.url, token }, () => {});
+  first.add("turn-1", [draft("For Sam")]);
+  await first.deliver();
+  const next = new Handoffs(store, { name: "Alex", me: "Robin", url: alex.url, token }, () => {});
+  await next.deliver(Date.now() + 86_400_000);
+  assert.deepEqual([alex.got.length, next.waiting()], [0, 1]);
+  away.close(); alex.close();
+});
+
+test("a clock that's set back doesn't hold one up", async () => {
+  let up = false;
+  const peer = await pretendPeer(() => (up ? 200 : 503));
+  const mine = new Handoffs(newStore(), { name: "Sam", me: "Robin", url: peer.url, token }, () => {});
+  mine.add("turn-1", [draft("Late")]);
+  await mine.deliver();
+  await mine.deliver(Date.now() + 5 * 86_400_000); // tried on a day that then never came
+  up = true;
+  await mine.deliver();
+  assert.equal(peer.got.length, 1);
+  peer.close();
+});
+
+test("the tool only drafts, and a time it can't read drafts nothing", () => {
+  const drafts: Draft[] = [];
+  const [tool] = handoffTools({ name: "Sam", me: "Robin", url: "", token }, { draft: (d) => drafts.push(d) });
+  assert.match(tool.run({ title: "Bins", note: "Out on Tuesday" }), /goes to Sam as soon as you've answered/);
   assert.match(tool.run({ title: "Other", note: "", todos: [{ title: "x", due: "whenever" }] }), /Nothing was handed over/);
-  assert.equal(mine.waiting(), 1);
+  assert.deepEqual(drafts, [{ title: "Bins", note: "Out on Tuesday", todos: [] }]);
+});
+
+/** One turn with an agent that does what `run` says, and what it was told. */
+function turnsWith(run: (turn: Turn, n: number) => AsyncIterable<AgentEvent>, handoffs: Handoffs, store: Store) {
+  const told: Turn[] = [];
+  const agent = {
+    id: "claude", label: "Claude", model: "m", billing: "b", who: makeAgent({ id: "claude", auth: "plan" }).who, can: { images: false, pdfs: false, web: false, tools: true },
+    check: async () => ({ ok: true }), async *run(turn: Turn) { told.push(turn); yield* run(turn, told.length); },
+  } as unknown as Agent;
+  const turns = new Turns(store, { name: "Halfwild", port: 1, agent: { id: "claude", auth: "plan" } }, () => {}, { agent, handoffs });
+  const say = (thread: string, send: object) => turns.send(thread, send, { emit: () => {}, connected: () => true });
+  return { told, say, turns };
+}
+const handOff = (turn: Turn, title: string) => turn.tools.find((t) => t.name === "hand_off")!.run({ title, note: "It leans." });
+
+test("a turn whose session was lost hands over once, whatever it calls it the second time", async () => {
+  const store = newStore(), peer = await pretendPeer(() => 200);
+  const mine = new Handoffs(store, { name: "Sam", me: "Robin", url: peer.url, token }, () => {});
+  const { say } = turnsWith(async function* (turn, n) {
+    if (n === 1) { yield { type: "session", id: "s1" }; yield { type: "text", text: "Hello." }; return; }
+    handOff(turn, n === 2 ? "Fence" : "The fence");
+    if (n === 2) throw new SessionLost();
+    yield { type: "text", text: "Done." };
+  }, mine, store);
+  await say("messages", { text: "hello", clientId: "c1" });
+  await say("messages", { text: "hand the fence to Sam", clientId: "c2" });
+  await mine.deliver(); await mine.deliver();
+  assert.deepEqual(peer.got.map((h) => h.title), ["The fence"]);
+  peer.close();
+});
+
+test("a turn that fails, or is stopped, hands nothing over", async () => {
+  const store = newStore();
+  const mine = new Handoffs(store, { name: "Sam", me: "Robin", url: "http://127.0.0.1:1", token }, () => {});
+  const { say, turns } = turnsWith(async function* (turn, n) {
+    handOff(turn, "Fence");
+    if (n === 1) throw new AgentError("busy");
+    turns.stop("c2");
+    yield { type: "text", text: "Done." };
+  }, mine, store);
+  await say("messages", { text: "hand it over", clientId: "c1" });
+  await say("messages", { text: "hand it over", clientId: "c2" });
+  assert.equal(mine.waiting(), 0);
+});
+
+test("words picked out of a hand-off are the other person's, in that turn and after it", async () => {
+  const store = newStore();
+  let came = { thread: "", message: "" };
+  const mine = new Handoffs(store, { name: "Sam", me: "Robin", url: "http://127.0.0.1:1", token }, (thread, message) => { came = { thread, message }; });
+  mine.receive(handed("f", { note: "The far post leans." }));
+  const { told, say } = turnsWith(async function* () { yield { type: "text", text: "Yes." }; }, mine, store);
+  await say(came.thread, { text: "why?", clientId: "c1", quote: { id: came.message, excerpt: "The far post leans.", passage: true } });
+  await say(came.thread, { text: "and then?", clientId: "c2" });
+  const now = told[0].message.notes.join("\n"), after = told[1].history.map((m) => m.text).join("\n");
+  assert.match(now, /what Sam handed over to them, which are Sam's words/);
+  assert.match(after, /\[about Sam's words/);
+  assert.doesNotMatch(now + after, /message of yours|about your words/);
 });
 
 test("a peer that isn't on this Mac, or has no real key, is no peer", () => {

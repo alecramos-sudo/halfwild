@@ -30,29 +30,33 @@ export class AgentState {
   /** Another agent answers now, and `problem` is what its check just said. */
   use(agent: Agent, problem?: Failure) {
     this.agent = agent;
+    this.going = undefined;
     this.last = { problem, at: Date.now() };
   }
 
   /** Runs the check, or joins the one running. Answers the problem, or nothing when it's ready. */
   check(): Promise<Failure | undefined> {
-    return (this.going ??= this.look().finally(() => { this.going = undefined; }));
+    if (this.going) return this.going;
+    const going = this.look().finally(() => { if (this.going === going) this.going = undefined; });
+    return (this.going = going);
   }
 
   private async look(): Promise<Failure | undefined> {
-    const abort = new AbortController();
+    const abort = new AbortController(), { agent } = this;
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<Check>((resolve) => {
       timer = setTimeout(() => { abort.abort(); resolve({ ok: false, code: "unknown", detail: `no answer in ${this.giveUp / 1000} seconds` }); }, this.giveUp);
     });
-    const asked = Promise.resolve().then(() => this.agent.check(abort.signal))
+    const asked = Promise.resolve().then(() => agent.check(abort.signal))
       .catch((err): Check => (err instanceof AgentError
         ? { ok: false, code: err.code, detail: err.message, variant: err.variant }
         : { ok: false, code: "unknown", detail: String(err?.stack ?? err) }));
     const answer = await Promise.race([asked, late]);
     clearTimeout(timer);
-    const problem = answer.ok ? undefined : failure(answer.code, { agent: this.agent, name: this.name, mac: this.mac }, answer.variant);
-    if (!answer.ok) log(`${this.agent.label} can't answer yet (${answer.code}): ${answer.detail ?? ""}`);
-    this.last = { problem, at: Date.now() };
+    const problem = answer.ok ? undefined : failure(answer.code, { agent, name: this.name, mac: this.mac }, answer.variant);
+    if (!answer.ok) log(`${agent.label} can't answer yet (${answer.code}): ${answer.detail ?? ""}`);
+    // Another one answers by now, so this is about nobody.
+    if (agent === this.agent) this.last = { problem, at: Date.now() };
     return problem;
   }
 

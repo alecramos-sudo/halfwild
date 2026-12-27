@@ -909,9 +909,10 @@ final class AppModel {
             guard current == generation else { return }
             // The Mac's own reason, when it gave one.
             if case BrainError.server(_, let reason?) = error { switchTrouble = reason }
-            else { switchTrouble = "That didn’t go through, so nothing changed. Try again in a moment." }
+            else { switchTrouble = "That didn’t go through. Try again in a moment." }
         }
-        switchingTo = nil
+        // On another Mac by now, a switch that's going there is that Mac's.
+        if current == generation { switchingTo = nil }
     }
 
     // MARK: Handing over

@@ -60,6 +60,19 @@ struct TwoPeopleTests {
         #expect(model.switchingTo == nil)
     }
 
+    /// Settings may be open before health has said there's a list.
+    @Test func theListComesOnceTheServerSaysItHasOne() async {
+        let client = StandInClient()
+        await client.set(agents: two)
+        let model = await model(client, features: [])
+        await model.loadAgents()
+        #expect(model.agents.isEmpty)
+        await client.set(features: ["agents"])
+        await model.probe()
+        await model.loadAgents()
+        #expect(model.agents == two)
+    }
+
     @Test func aServerWithoutTheListIsNeverAsked() async {
         let client = StandInClient()
         await client.set(agents: two)

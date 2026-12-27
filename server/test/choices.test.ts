@@ -4,16 +4,22 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, makeHome, send, sleep, startIn, type Running } from "./helpers.ts";
 import { choices, seats, withAgent } from "../agents/choices.ts";
+import { AgentState } from "../agents/state.ts";
+import { makeAgent } from "../agents/index.ts";
 import type { AgentSettings } from "../config.ts";
 
 /** A model's app that lists one model and is never asked for a reply. */
 let app: Server, up = true, s: Running;
+/** Set, its answer waits for this; `asked` hears when the question came. */
+let holds: Promise<void> | undefined, asked: (() => void) | undefined;
 before(async () => {
-  app = createServer((req, res) => {
+  app = createServer(async (req, res) => {
+    asked?.();
+    await holds;
     res.writeHead(up && req.url === "/v1/models" ? 200 : 404, { "content-type": "application/json" });
     res.end(JSON.stringify({ data: [{ id: "small", owned_by: "llamacpp" }] }));
   });
@@ -57,6 +63,40 @@ test("not in the middle of a reply", async () => {
   assert.equal(saved().agent.id, "fake");
 });
 
+/** Starts a switch, does `meanwhile` on the Mac while the agent is being checked, and answers how it went. */
+async function switchWhile(id: string, meanwhile: () => void) {
+  let let_go = () => {};
+  holds = new Promise((done) => { let_go = done; });
+  const came = new Promise<void>((done) => { asked = done; });
+  const going = call(s, "POST", `agents/${id}`, {});
+  await came;
+  meanwhile();
+  asked = holds = undefined;
+  let_go();
+  return going;
+}
+const write = (config: object) => writeFileSync(join(s.home, "config.json"), JSON.stringify(config));
+
+test("one taken out, or changed, on the Mac while it's being checked doesn't answer", async () => {
+  const [, local] = await list(), before = saved();
+  assert.equal((await switchWhile(local.id, () => write({ ...before, agents: [{ id: "fake" }] }))).status, 410);
+  assert.equal(saved().agents.length, 1);
+  write(before);
+  assert.equal((await switchWhile(local.id, () => write({ ...before, agents: before.agents.map((a: any) => (a.id === "api" ? { ...a, model: "other" } : a)) }))).status, 409);
+  assert.equal(saved().agent.id, "fake");
+  write(before);
+});
+
+test("when it can't be saved, the old one still answers everywhere", async () => {
+  const [, local] = await list(), text = readFileSync(join(s.home, "config.json"), "utf8");
+  const res = await switchWhile(local.id, () => writeFileSync(join(s.home, "config.json"), "{ not json"));
+  assert.equal(res.status, 500);
+  writeFileSync(join(s.home, "config.json"), text);
+  const { body } = await call(s, "GET", "health");
+  assert.deepEqual([body.agent.id, body.model], ["fake", "fake"]);
+  assert.equal((await list())[0].current, true);
+});
+
 test("a switch, what health says after, and back again", async () => {
   const [fake, local] = await list();
   const res = await call(s, "POST", `agents/${local.id}`, {});
@@ -87,6 +127,31 @@ test("./halfwild agent keeps whoever answered before, and practice isn't kept", 
   assert.deepEqual(two.agents, [plan, chatgpt]);
   // The same one with another model is the same one, changed.
   assert.deepEqual(withAgent(two, { ...plan, model: "opus" }).agents, [{ ...plan, model: "opus" }, chatgpt]);
+});
+
+test("held to reading on the Mac, it can't be picked with full access again", () => {
+  const full: AgentSettings = { id: "claude", auth: "key", folder: "/tmp/robin", access: "full" };
+  const now = withAgent({ agent: full, agents: [full, openai] }, { ...full, access: "look" });
+  assert.deepEqual(now.agents!.map((a) => a.access), ["look", undefined]);
+  assert.equal(choices(now).length, 2);
+});
+
+test("the one real agent stays in the list while practice answers", () => {
+  const now = withAgent({ agent: plan, agents: undefined as AgentSettings[] | undefined }, { id: "fake" });
+  assert.deepEqual(now.agents, [plan]);
+  assert.deepEqual(choices(now).map((a) => a.current), [false, true]);
+});
+
+test("a check that was going for the one before says nothing about this one", async () => {
+  let answer = (_: any) => {};
+  const agent = (label: string, check: () => Promise<any>) => ({ id: "claude", label, model: "m", billing: "b", who: makeAgent(plan).who, can: {}, check }) as any;
+  const state = new AgentState(agent("Old", () => new Promise((done) => { answer = done; })), "Halfwild", { name: "mini", command: "x" });
+  const old = state.check();
+  await sleep(10);
+  state.use(agent("New", async () => ({ ok: true })));
+  answer({ ok: false, code: "offline" });
+  await old;
+  assert.deepEqual([state.health().label, state.health().state, state.health().problem], ["New", "ready", null]);
 });
 
 test("two that are both Claude, or both OpenAI, are told apart by who pays", () => {

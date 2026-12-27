@@ -1199,8 +1199,8 @@ extension ThreadsPanel {
                         settingsMenu("Runs on", systemImage: Theme.agentSymbol, value: model.switchingTo == nil ? runs : "Switching",
                                      note: model.switchTrouble ?? model.agent?.problem?.message, last: last) {
                             ForEach(model.agents) { choice in
-                                Button { Task { await model.answer(with: choice) } } label: {
-                                    if choice.current { Image(systemName: "checkmark") }
+                                // The check moves once the Mac has said yes.
+                                Toggle(isOn: Binding { choice.current } set: { _ in Task { await model.answer(with: choice) } }) {
                                     Text(choice.label)
                                     Text(choice.pays)
                                 }
@@ -1273,7 +1273,8 @@ extension ThreadsPanel {
         // From here and not from the Animal page, which draws the first five as it opens: asked for there,
         // they came too late to help.
         .task { await AnimalShaders.prepare(IslandAnimal.all) }
-        .task { await model.loadAgents() }
+        // Asked again when the server first says it has them, and on another Mac.
+        .task(id: AgentsAsk(listed: model.has(.agents), generation: model.generation)) { await model.loadAgents() }
         // In the palette's ink, as Threads sets its own.
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -1284,6 +1285,9 @@ extension ThreadsPanel {
             }
         }
     }
+
+    /// When to ask who can answer.
+    private struct AgentsAsk: Equatable { let listed: Bool, generation: Int }
 
     /// A panel row: icon column, name, and the current choice where a count sits.
     private func settingsRow(_ title: String, systemImage: String?, value: String?) -> some View {
