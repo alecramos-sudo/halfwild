@@ -106,6 +106,8 @@ Two people can each have an agent of their own on one Mac, and hand each other w
 
 Then hold a thread in the list and tap Hand off, or tell your agent “hand this to Sam.” They get it as a new thread and choose whether to take it.
 
+To keep one to-do on both your lists, open it and turn on Share with Sam, or tell your agent “put milk on our list.” Either of you can change it or check it off.
+
 A Claude or ChatGPT plan is for one person, and both companies say not to share an account. So the second person uses a plan of their own, or an API key.
 
 **More than one AI.** Run `./halfwild agent` once for each. Then Settings on your phone has them all under Runs on.

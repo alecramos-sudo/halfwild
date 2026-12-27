@@ -28,6 +28,8 @@ struct Features: Equatable, Sendable {
         case followUp
         /// Work handed to the other person on the same Mac.
         case handoffs
+        /// To-dos on both their lists.
+        case todosShare = "todos.share"
         /// More than one agent to pick from, for who answers.
         case agents
     }
@@ -35,7 +37,7 @@ struct Features: Equatable, Sendable {
     /// The four actions in a message's long-press menu.
     static let messageActions: Set<Name> = [.reactions, .branch, .move, .followUp]
     /// What only a server that names it has: never by the 404 rule.
-    private static let onlyListed: Set<Name> = [.handoffs, .agents]
+    private static let onlyListed: Set<Name> = [.handoffs, .todosShare, .agents]
     /// The one name for all four, from a server made before they were split.
     private static let allActions = "messageActions"
 

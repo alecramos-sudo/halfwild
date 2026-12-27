@@ -50,6 +50,10 @@ struct TodoDetail: View {
                     .modifier(ReturnIsDone(words: $step, editing: focus == .step) { focus = nil })
                     .padding(.vertical, 10)
                     .pageRow()
+                if model.has(.todosShare), let peer = model.peer {
+                    heading("Shared")
+                    share(reminder, with: peer.name)
+                }
                 heading("History")
                 history(reminder)
             } else {
@@ -162,6 +166,25 @@ struct TodoDetail: View {
         let parts = TodoDue.calendar().dateComponents([.year, .month, .day, .hour, .minute], from: date)
         guard let words = TodoDue.string(parts) else { return }
         model.changeTodo(id, .patch(title: nil, due: words))
+    }
+
+    // MARK: Shared
+
+    /// On the other person's list too: a tap flips it, as Settings' switches do.
+    private func share(_ reminder: AgentReminder, with name: String) -> some View {
+        let on = Binding { reminder.shared != nil } set: { model.changeTodo(id, .share($0 ? "Shared with \(name)" : nil)) }
+        return Button { on.wrappedValue.toggle() } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("Share with \(name)").font(.body)
+                Spacer(minLength: 8)
+                Text(on.wrappedValue ? "On" : "Off").font(.body).foregroundStyle(Theme.quiet)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle("Share with \(name)", isOn: on) }
+        .pageRow()
     }
 
     // MARK: History

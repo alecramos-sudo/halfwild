@@ -181,7 +181,7 @@ enum ReminderHandover {
 }
 
 extension TodoChange: Codable {
-    private enum Keys: String, CodingKey { case kind, clientId, title, due, at, moment, nextStep }
+    private enum Keys: String, CodingKey { case kind, clientId, title, due, at, moment, nextStep, shared }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -201,6 +201,7 @@ extension TodoChange: Codable {
                           nextStep: try c.decodeIfPresent(String.self, forKey: .nextStep))
         case "remove": self = .remove
         case "stop": self = .stop
+        case "share": self = .share(try c.decodeIfPresent(String.self, forKey: .shared))
         case let kind: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown change \(kind)")
         }
     }
@@ -231,6 +232,9 @@ extension TodoChange: Codable {
             try c.encodeIfPresent(nextStep, forKey: .nextStep)
         case .remove: try c.encode("remove", forKey: .kind)
         case .stop: try c.encode("stop", forKey: .kind)
+        case .share(let words):
+            try c.encode("share", forKey: .kind)
+            try c.encodeIfPresent(words, forKey: .shared)
         }
     }
 }

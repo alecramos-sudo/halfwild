@@ -38,6 +38,29 @@ struct TwoPeopleTests {
         #expect(await client.sent.isEmpty && model.currentThreadID != "t_fence")
     }
 
+    /// Kept on the phone like any other change, so it has to come back from there as it was.
+    @Test func sharingATodoShowsAtOnceAndReachesTheServer() async throws {
+        let milk = AgentReminder(id: "t-0123456789ab", title: "Buy milk")
+        for change in [TodoChange.share("Shared with Sam"), .share(nil)] {
+            #expect(try JSONDecoder().decode(TodoChange.self, from: JSONEncoder().encode(change)) == change)
+        }
+        let on = TodoChange.share("Shared with Sam").apply(milk.id, to: [milk])
+        #expect(on.map(\.shared) == ["Shared with Sam"])
+        #expect(TodoChange.share(nil).apply(milk.id, to: on).map(\.shared) == [nil])
+        let client = StandInClient()
+        await client.set(peer: "Sam")
+        await client.set(todos: [milk])
+        #expect(try await TodoChange.share("Shared with Sam").send(milk.id, client: client)?.shared == "Shared with Sam")
+        #expect(try await TodoChange.share(nil).send(milk.id, client: client)?.shared == nil)
+        #expect(await client.log == ["share t-0123456789ab true", "share t-0123456789ab false"])
+    }
+
+    @Test func aSharedTodoIsReadFromTheServerAndKept() throws {
+        let row = try JSONDecoder.brain.decode(AgentReminder.self, from: Data(#"{"id": "t-1", "title": "Milk", "shared": "Shared with Sam"}"#.utf8))
+        #expect(row.shared == "Shared with Sam")
+        #expect(try JSONDecoder.brain.decode(AgentReminder.self, from: JSONEncoder.brain.encode(row)).shared == "Shared with Sam")
+    }
+
     @Test func anotherAgentAnswersOnceTheMacSaysSo() async {
         let client = StandInClient()
         await client.set(agents: two)
