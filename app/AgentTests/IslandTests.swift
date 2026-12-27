@@ -47,7 +47,7 @@ struct IslandMomentsTests {
 /// The animals, and the one a stored id stands for.
 struct IslandAnimalTests {
     @Test func aStoredIDFindsItsAnimal() {
-        #expect(IslandAnimal.all.map(\.id) == ["wren", "crow", "whale", "dolphin", "wolf", "lion", "bat", "corgi"])
+        #expect(IslandAnimal.all.map(\.id) == ["wren", "crow", "whale", "dolphin", "wolf", "lion", "bat", "corgi", "orca", "piglet"])
         for animal in IslandAnimal.all { #expect(IslandAnimal.named(animal.id).name == animal.name && !animal.shows.isEmpty) }
         #expect(IslandAnimal.named("heron").id == IslandAnimal.own.id)
         #expect(IslandAnimal.named("").id == IslandAnimal.own.id)
@@ -80,7 +80,8 @@ struct IslandAnimalTests {
             }
             #expect(home.at(columns: 129, rows: 103).y == 103 - home.below, "\(animal.id)")
         }
-        #expect(Set(IslandAnimal.all.map(\.home.place)).count == IslandAnimal.all.count)
+        // A place of its own, but for the two of ours: the orca is in the whale's sea, the piglet in the corgi's meadow.
+        #expect(Set(IslandAnimal.all.map(\.home.place)).count == IslandAnimal.all.count - 2)
     }
 
     /// A minute: forty seconds of steps, then the answer. Every frame's field is whole, and as long

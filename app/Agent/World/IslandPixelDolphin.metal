@@ -6,6 +6,7 @@
 #include "WorldKit.h"
 #include "TalkKit.h"
 
+#ifndef PIXEL_DRESS   // another animal in these poses brings its own (IslandPixelOrca.metal)
 // BEGIN SPRITES
 /// Every frame of the dolphin: 70503 pixels, five to a word, low bits first, and 5353 rows.
 /// Each is a number into pd_codes, and the code there says what the pixel asks of the light:
@@ -1939,6 +1940,7 @@ constant int4 pd_frames[239] = {
 /// The last frame.
 constant int pd_last = 238;
 // END SPRITES
+#endif
 
 /// The byte at art pixel `q` from the body's center in frame `f`, 0 outside. Frame -1 is no dolphin.
 static inline int pd_code(int f, int2 q) {
@@ -2275,6 +2277,7 @@ static inline float3 dw_echo(device const float *field, int at, int2 cell, int c
 /// The field: the dolphin's own part, the company's, the water's (PixelDolphinWorld), and the grid.
 constant int pd_world = 16, pd_grid = 16 + dw_size;
 
+#ifndef PIXEL_DRESS
 /// The coat at night, noon and dusk, sRGB: cape, flank, belly, fin, and far or under water, each
 /// from its deep side to its lit one.
 constant uint pd_coats[75] = {
@@ -2290,6 +2293,7 @@ constant uint pd_coats[75] = {
 };
 /// The drawn marks, 1 to 8 as in pd_px, and the slick glint last.
 constant uint pd_marks[10] = { 0x000000, 0xffffff, 0x020810, 0x113a4e, 0x6e2f48, 0xd4838c, 0x1a5c72, 0x061420, 0x04121e, 0xf2ffff };
+#endif
 
 static inline float3 pd_hex(uint h) {
     return wk_lab(float3(float((h >> 16) & 255u), float((h >> 8) & 255u), float(h & 255u)));

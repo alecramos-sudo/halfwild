@@ -24,7 +24,7 @@ import simd
 ///   11-13   the second
 ///   14, 15  the forehead, for the blink a click lights it; -99 the rest of the time
 ///   16...   the water (PixelDolphinWorld), then the grid, row by row from the top
-final class IslandPixelDolphinSim: TalkSimulation {
+class IslandPixelDolphinSim: TalkSimulation {
     static let rate: Double = 120
 
     /// One art pixel, points: four pixels of a 3x screen, which every phone with an island has.
@@ -227,9 +227,13 @@ final class IslandPixelDolphinSim: TalkSimulation {
         -6,6,-2,-10,-34,-6,-36,4,-27,-1,24,4,29,5,17,1,12,-2,14,-2,-2,-3,-2,-4,-36,-8,-34,6,-27,-1,
     ]
     static func mark(_ m: Mark, _ frame: Int) -> SIMD2<Float> {
-        let i = (min(max(frame, 0), Pose.count - 1) * marks + m.rawValue) * 2
-        return SIMD2(Float(marksAt[i]), Float(marksAt[i + 1])) * 0.5
+        let i = (min(max(frame, 0), Pose.count - 1) * marks + m.rawValue) * 2, at = dress.marksAt
+        return SIMD2(Float(at[i]), Float(at[i + 1])) * 0.5
     }
+    /// What depends on the drawings. Another animal in the same poses has its own (IslandPixelOrcaSim).
+    struct Dress: Sendable { let marksAt: [Int8], reach: [SIMD2<Float>] }
+    class var dress: Dress { plain }
+    private static let plain = Dress(marksAt: marksAt, reach: reach)
     /// Head and shoulders out of the water, the water is this far below the body's center.
     static let water: Float = 9
     /// How far each frame goes above and below the body's center, art pixels.
@@ -418,10 +422,10 @@ final class IslandPixelDolphinSim: TalkSimulation {
     /// Where it holds in the message bar.
     private var home: Float { (Float(columns) * Self.talkingAt).rounded() }
 
-    convenience init(size: SIMD2<Float>) { self.init(size: size, columns: 300, floats: 16384) }
+    required convenience init(size: SIMD2<Float>) { self.init(size: size, columns: 300, floats: 16384) }
 
     /// In the message bar, swimming in.
-    convenience init(talkingIn size: SIMD2<Float>) {
+    required convenience init(talkingIn size: SIMD2<Float>) {
         self.init(size: size, columns: 640, floats: 65536)
         talk = TalkCues()
         world.voice = TalkTrail()
@@ -790,7 +794,7 @@ final class IslandPixelDolphinSim: TalkSimulation {
     /// more than a tail's tip up in the island's black.
     private func fit(_ y: Float, _ f: Int) -> Float {
         guard f >= 0 else { return y }
-        let r = Self.reach[f], low = Float(rows) - 41 - r.x, high = Float(rows) - 2 - r.y
+        let r = Self.dress.reach[f], low = Float(rows) - 41 - r.x, high = Float(rows) - 2 - r.y
         return low > high ? (low + high) / 2 : min(max(y, low), high)
     }
 
@@ -989,7 +993,7 @@ final class IslandPixelDolphinSim: TalkSimulation {
             if f.beat < 0.5 || f.beat > 4 && f.beat < 4.5 { f.tilt = want }
             f.frame = (f.tilt > 0 ? Pose.podUp20 : f.tilt < 0 ? Pose.podDown20 : Pose.pod) + Int(f.beat)
         }
-        let r = Self.reach[f.frame]
+        let r = Self.dress.reach[f.frame]
         target.y = clamp(target.y, Float(rows) - 38 - r.x, Float(rows) - 2 - r.y)
         f.at += (target - f.at) * (1 - exp(-dt * (f.act == 1 ? 22 : 9)))
         if abs(f.at.x - f.shown.x) > 0.62 { f.shown.x = f.at.x.rounded() }
@@ -1063,7 +1067,7 @@ final class IslandPixelDolphinSim: TalkSimulation {
 
     /// With Reduce Motion, in the message bar: gliding, a look at us, your voice behind it.
     static func still(talkingIn size: SIMD2<Float>, voice: Float) -> [Float] {
-        let s = IslandPixelDolphinSim(talkingIn: size)
+        let s = Self(talkingIn: size)
         s.frame = Pose.glance + 1
         s.pos = SIMD2(s.home, 51 + s.shift.y)
         s.shown = s.pos
@@ -1075,7 +1079,7 @@ final class IslandPixelDolphinSim: TalkSimulation {
 
     /// The end pose, for Reduce Motion: up beside its pearl, looking at us.
     static func settled(size: SIMD2<Float>) -> [Float] {
-        let s = IslandPixelDolphinSim(size: size)
+        let s = Self(size: size)
         s.ending = 1000
         s.frame = Pose.us
         s.pos = SIMD2(62, 51) + s.shift

@@ -28,7 +28,7 @@ import simd
 ///   10, 11 the middle of his skull
 ///   16...  the grid, row by row from the top: depth (1 behind him, 2 in front, 3 behind and touching) times 64, and a color
 ///          (1 to 7 seeds and clocks, 9 to 14 grass, 17 to 21 bark, dimmest first)
-final class IslandPixelCorgiSim: TalkSimulation {
+class IslandPixelCorgiSim: TalkSimulation {
     static let rate: Double = 120
     static let art: Float = 4 / 3
 
@@ -70,6 +70,10 @@ final class IslandPixelCorgiSim: TalkSimulation {
         13,-1,13,-1,13,-1,13,-1,13,-1,13,-1,13,-1,13,-1,13,-1,13,-1,13,-1,13,-1,8,2,
         8,2,9,3,9,5,7,1,7,0,1,2,
     ]
+    /// What depends on the drawings. Another animal in the same poses has its own (IslandPixelPigletSim).
+    struct Dress: Sendable { let neck: [Int8], nose: [Int8] }
+    class var dress: Dress { plain }
+    private static let plain = Dress(neck: neck, nose: nose)
     /// Which paws are on the ground: near fore, far fore, near hind, far hind, bits 0 to 3.
     static let down: [UInt8] = [
         12,12,12,12,0,0,0,0,3,3,3,3,0,0,0,0,3,3,15,15,15,15,15,10,1,5,
@@ -223,15 +227,15 @@ final class IslandPixelCorgiSim: TalkSimulation {
     /// Whether this is the message bar's scene, talking or still.
     private let spoken: Bool
 
-    convenience init(size: SIMD2<Float>) { self.init(size: size, columns: 300, floats: 16384) }
+    required convenience init(size: SIMD2<Float>) { self.init(size: size, columns: 300, floats: 16384) }
 
     /// In the message bar, running in.
-    convenience init(talkingIn size: SIMD2<Float>) {
+    required convenience init(talkingIn size: SIMD2<Float>) {
         self.init(size: size, columns: 640, floats: 65536, talking: TalkCues(), at: Self.homeX)
     }
 
     /// `at` is what stands at its place in the message bar: where he runs, or where he lies.
-    private init(size: SIMD2<Float>, columns most: Int, floats: Int, talking: TalkCues? = nil, at place: Int? = nil) {
+    required init(size: SIMD2<Float>, columns most: Int, floats: Int, talking: TalkCues? = nil, at place: Int? = nil) {
         columns = min(max(Int((size.x / Self.art).rounded(.up)), 8), most)
         // The island's field is at most 16384 floats, so a bigger frame than its own gives up rows.
         rows = min(max(Int((size.y / Self.art).rounded(.up)), 8), (floats - Self.gridAt) / columns)
@@ -544,13 +548,13 @@ final class IslandPixelCorgiSim: TalkSimulation {
 
     private var bodyY: Int { rows - Self.under - queue[at].lift }
     private var skull: SIMD2<Int> {
-        let c = queue[at], n = Self.neck[c.body * 2].int
-        return SIMD2(shownX + (c.back ? -1 - n : n), bodyY + Self.neck[c.body * 2 + 1].int)
+        let c = queue[at], n = Self.dress.neck[c.body * 2].int
+        return SIMD2(shownX + (c.back ? -1 - n : n), bodyY + Self.dress.neck[c.body * 2 + 1].int)
     }
     /// Where a seed stands on his nose.
     private var perch: SIMD2<Float> {
-        let c = queue[at], s = skull, n = Self.nose[c.head * 2].int
-        return SIMD2(Float(s.x + (c.headBack ? -n : n)), Float(s.y + Self.nose[c.head * 2 + 1].int))
+        let c = queue[at], s = skull, n = Self.dress.nose[c.head * 2].int
+        return SIMD2(Float(s.x + (c.headBack ? -n : n)), Float(s.y + Self.dress.nose[c.head * 2 + 1].int))
     }
 
     private func show() {
@@ -897,7 +901,7 @@ final class IslandPixelCorgiSim: TalkSimulation {
 
     /// With Reduce Motion, in the message bar: he lies there looking back at your voice.
     static func still(talkingIn size: SIMD2<Float>, voice: Float) -> [Float] {
-        let sim = IslandPixelCorgiSim(size: size, columns: 640, floats: 65536, at: seatX)
+        let sim = Self(size: size, columns: 640, floats: 65536, at: seatX)
         sim.lieDown()
         sim.seeds.removeAll()
         let view = sim.view
@@ -908,7 +912,7 @@ final class IslandPixelCorgiSim: TalkSimulation {
 
     /// He lies there with a seed on his nose, and the meadow's seeds are up.
     static func settled(size: SIMD2<Float>) -> [Float] {
-        let sim = IslandPixelCorgiSim(size: size)
+        let sim = Self(size: size)
         sim.lieDown()
         return sim.field
     }

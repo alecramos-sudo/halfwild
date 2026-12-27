@@ -2,6 +2,8 @@
 
 You're helping someone with Halfwild: an iPhone app (`app/`) and the small server it talks to (`server/`), which runs their own AI agent on their own Mac. MIT licensed (`LICENSE`); third-party terms are in `NOTICE`.
 
+This copy is a fork with two animals of its own. Read `FORK.md` too, before you change, merge or push anything.
+
 ## Your job
 
 Help this person get Halfwild onto their iPhone, talking to their own agent. Then help them make it theirs: its name, voice, symbol, colors and icon are in SETUP.md, under Make it yours, a new kind of card is under Add a card type below, another agent to answer is under Add an agent, and another animal is under Add an animal. When they want the whole thing to be theirs, Make it all yours is the list, in order.

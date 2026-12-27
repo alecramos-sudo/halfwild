@@ -5,6 +5,7 @@
 // drawings he is on and where, and paints the meadow and its seeds into a grid; this lays them over each
 // other, every art pixel whole and flat.
 
+#ifndef PIXEL_DRESS   // another animal in these poses brings its own (IslandPixelPiglet.metal)
 /// Every drawing of the corgi: 103 bodies, then 32 heads, 135 frames in 28228 bytes.
 /// A row is runs of one code, a byte each: code | length << 4, a 0 at its end.
 /// Body codes:  0 nothing   1 to 6 the red coat, deepest to brightest   7 to 10 white fur, deepest to brightest
@@ -374,6 +375,7 @@ constant short4 cg_frames[135]={
 {2538,-7,-15,6161},{2562,-6,-15,6163},{2586,-11,-14,5651},{2608,-13,-14,5909},{2631,-9,-12,5137},
 };
 constant int cg_count = 135;
+#endif
 
 /// Frame f's code at q, art pixels from its anchor (x right, y down); 0 outside it.
 static inline int cg_code(int f, int2 q) {
@@ -394,10 +396,12 @@ static inline int cg_code(int f, int2 q) {
 /// Where the heads start in the list.
 constant int cg_heads = 103;
 
+#ifndef PIXEL_DRESS
 /// His own colors: the coat (six), white fur (four), the far legs (four), the edge the sky lights, then the dark of eye and mouth, the light in eye and nose, the inside of an ear (two), tongue, nose. OKLAB, by hour.
 constant float3 cg_furNoon[21] = { float3(0.316, 0.044, 0.047), float3(0.446, 0.061, 0.078), float3(0.574, 0.076, 0.105), float3(0.697, 0.070, 0.123), float3(0.789, 0.053, 0.126), float3(0.875, 0.027, 0.103), float3(0.594, 0.010, -0.016), float3(0.772, 0.003, -0.011), float3(0.913, 0.001, 0.006), float3(0.991, -0.001, 0.013), float3(0.278, 0.035, 0.033), float3(0.373, 0.046, 0.053), float3(0.479, 0.004, -0.025), float3(0.648, 0.001, -0.021), float3(0.929, 0.010, 0.068), float3(0.193, 0.014, 0.000), float3(0.655, 0.027, 0.003), float3(0.537, 0.073, 0.048), float3(0.652, 0.072, 0.055), float3(0.716, 0.133, 0.046), float3(0.365, 0.067, 0.008) };
 constant float3 cg_furDusk[21] = { float3(0.305, 0.062, 0.017), float3(0.419, 0.083, 0.058), float3(0.541, 0.095, 0.089), float3(0.644, 0.090, 0.111), float3(0.741, 0.069, 0.120), float3(0.839, 0.037, 0.116), float3(0.534, 0.038, -0.020), float3(0.714, 0.035, 0.002), float3(0.889, 0.016, 0.030), float3(0.970, 0.004, 0.028), float3(0.272, 0.049, -0.000), float3(0.357, 0.064, 0.031), float3(0.419, 0.029, -0.036), float3(0.556, 0.031, -0.022), float3(0.874, 0.031, 0.096), float3(0.186, 0.026, -0.003), float3(0.596, 0.053, 0.009), float3(0.474, 0.087, 0.040), float3(0.607, 0.086, 0.058), float3(0.689, 0.143, 0.043), float3(0.351, 0.076, 0.002) };
 constant float3 cg_furNight[21] = { float3(0.253, 0.030, -0.029), float3(0.335, 0.048, -0.008), float3(0.463, 0.059, 0.031), float3(0.583, 0.062, 0.060), float3(0.711, 0.047, 0.077), float3(0.818, 0.032, 0.068), float3(0.454, 0.004, -0.060), float3(0.630, 0.000, -0.056), float3(0.819, -0.003, -0.039), float3(0.960, -0.001, -0.019), float3(0.229, 0.021, -0.033), float3(0.282, 0.035, -0.011), float3(0.364, 0.003, -0.056), float3(0.503, 0.001, -0.066), float3(0.852, -0.001, -0.053), float3(0.173, 0.009, -0.023), float3(0.633, 0.005, -0.055), float3(0.421, 0.064, -0.000), float3(0.548, 0.068, 0.011), float3(0.641, 0.117, 0.014), float3(0.339, 0.032, -0.048) };
+#endif
 /// Seeds and clocks, dimmest to brightest: the sky's colors. OKLAB, by hour.
 constant float3 cg_seedNoon[7] = { float3(0.287, -0.001, -0.031), float3(0.430, -0.008, -0.050), float3(0.607, -0.015, -0.061), float3(0.770, -0.019, -0.044), float3(0.884, -0.015, -0.025), float3(0.950, -0.007, 0.001), float3(0.985, -0.000, 0.019) };
 constant float3 cg_seedDusk[7] = { float3(0.259, 0.039, -0.052), float3(0.374, 0.066, -0.059), float3(0.506, 0.100, -0.051), float3(0.644, 0.121, -0.009), float3(0.768, 0.106, 0.024), float3(0.869, 0.057, 0.044), float3(0.949, 0.014, 0.032) };
