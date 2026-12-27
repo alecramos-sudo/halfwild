@@ -22,8 +22,11 @@ struct IslandAnimal: Identifiable, Sendable {
     static let wren = IslandAnimal(id: "wren", name: "Wren", shows: "Flies through a dark wood, then sings on a twig",
                                     simulation: IslandPixelWrenSim.self, shader: "islandPixelWren",
                                     home: AnimalSpot(place: .wood, column: 77, row: 61, across: 0.42, below: 34, above: 28))
+    static let whale = IslandAnimal(id: "whale", name: "Whale", shows: "Sings in the deep, then leaps out of the water",
+                                    simulation: IslandPixelWhaleSim.self, shader: "islandPixelWhale",
+                                    home: AnimalSpot(place: .sea, column: 71, row: 66, below: 20, above: 40))
     /// The app's own: the one a new phone starts with, until the person picks another.
-    static let own = wren
+    static let own = whale
     /// The welcome's, found by its simulation.
     static let welcome = all.first { $0.simulation == WelcomeSim.self } ?? own
     static let all = [
@@ -31,9 +34,7 @@ struct IslandAnimal: Identifiable, Sendable {
         IslandAnimal(id: "crow", name: "Crow", shows: "Flies through the stars, then lands on the moon",
                      simulation: IslandPixelCrowSim.self, shader: "islandPixelCrow",
                      home: AnimalSpot(place: .clouds, column: 70, row: 67, below: 24, above: 40)),
-        IslandAnimal(id: "whale", name: "Whale", shows: "Sings in the deep, then leaps out of the water",
-                     simulation: IslandPixelWhaleSim.self, shader: "islandPixelWhale",
-                     home: AnimalSpot(place: .sea, column: 71, row: 66, below: 20, above: 40)),
+        whale,
         IslandAnimal(id: "dolphin", name: "Dolphin", shows: "Swims through dark water, then brings up a pearl",
                      simulation: IslandPixelDolphinSim.self, shader: "islandPixelDolphin",
                      home: AnimalSpot(place: .lagoon, column: 70, row: 60, below: 22, above: 36)),
