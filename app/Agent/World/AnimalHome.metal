@@ -19,6 +19,12 @@ struct HMPlace {
     /// The window: its left and right columns, its top and bottom rows.
     int left, right, top, bottom;
     int step;
+    /// The whole picture, 0. For the Lock Screen card (CardFilms.swift), whose ground goes by under the
+    /// animal: 1 is all but what's near, and the shadow that would go with it; 2 is only what's near,
+    /// with nothing (less than 0) where it isn't.
+    int part;
+    /// And how far under the water the animal is there, 0 to 1: its patches would hide a dolphin.
+    float under;
     WKSky S;
     WKLook K;
     /// 1 in full daylight, 1 in full night, 1 with the sun on the horizon.
@@ -239,6 +245,8 @@ static float3 hm_meadow(thread const HMPlace &H) {
             if (abs(q.x - sx) <= w && hm_weave(p + int2(0, H.step / 3)) > float(up) / 26.0) c = mix(c, H.K.lit, 0.62);
         }
     }
+    if (H.part == 1) return c;
+    if (H.part == 2) c = float3(-1.0);
     // The meadow he lies in.
     int turf = -3 - hm_ridge(p.x, 24.0, 4.0, 31.0);
     if (p.y >= turf) {
@@ -259,6 +267,7 @@ static float3 hm_meadow(thread const HMPlace &H) {
 
 /// Dandelions, yellow ones and clocks, standing in the meadow: behind the corgi, and in front.
 static float3 hm_dandelions(thread const HMPlace &H, float3 c, int row0, int row1, int apart, int seed) {
+    if (H.part == 1) return c;
     int2 p = H.p;
     int id = int(floor(float(p.x) / float(apart)));
     for (int k = -1; k <= 1; k++) {
@@ -281,8 +290,8 @@ static float3 hm_dandelions(thread const HMPlace &H, float3 c, int row0, int row
             // A clock: a ball of seeds, thin at its edge.
             float r = length(float2(e));
             if (r < 1.2) c = hm_hour(H, float3(196, 190, 170), 0.0);
-            else if (r < 3.7 && ((e.x + e.y) & 1) == 0) c = mix(c, H.K.lit, 0.92);
-            else if (r < 3.2) c = mix(c, H.K.lit, 0.42);
+            else if (r < 3.7 && ((e.x + e.y) & 1) == 0) c = c.x < 0.0 ? H.K.lit : mix(c, H.K.lit, 0.92);
+            else if (r < 3.2 && c.x >= 0.0) c = mix(c, H.K.lit, 0.42);
         }
     }
     return c;
@@ -548,12 +557,12 @@ static float3 hm_lagoon(thread const HMPlace &H) {
     c = hm_clouds(H, c, -38, 80, 44, 20, 71, 46, 0.10);
     c = hm_clouds(H, c, -15, 44, 26, 7, 83, 70, 0.42);
     if (p.y >= horizon) {
-        c = hm_sea(H, horizon, float3(10, 128, 158), float3(92, 208, 204));
+        c = hm_sea(H, horizon, mix(float3(10, 128, 158), float3(4, 66, 112), H.under), mix(float3(92, 208, 204), float3(22, 104, 146), H.under));
         // The sand shows through where it's shallow, and the reef.
         float near = float(p.y - horizon);
         float bed = sk_noise(float2(float(p.x) / 15.0, near / 4.5) + 5.0);
-        if (near > 5.0 && bed > 0.66) c = mix(c, hm_hour(H, float3(168, 236, 208), 0.0), 0.55);
-        else if (near > 9.0 && bed < 0.24) c = mix(c, hm_hour(H, float3(18, 92, 118), 0.0), 0.60);
+        if (near > 5.0 && bed > 0.66) c = mix(c, hm_hour(H, float3(168, 236, 208), 0.0), 0.55 * (1.0 - H.under));
+        else if (near > 9.0 && bed < 0.24) c = mix(c, hm_hour(H, float3(18, 92, 118), 0.0), 0.60 * (1.0 - H.under));
     }
     c = hm_rock(H, c, -33, 6, 17, horizon + 1, 3, 0.52);
     c = hm_rock(H, c, 27, 8, 11, horizon + 1, 5, 0.58);
@@ -611,7 +620,8 @@ static float3 hm_valley(thread const HMPlace &H) {
     // The lights in the north.
     if (H.night > 0.3) {
         for (int b = 0; b < 2; b++) {
-            float t = float(H.step) / 8.0;
+            // On the Lock Screen card they hold still: in its five seconds they drift two pixels and jump back.
+            float t = H.part == 0 ? float(H.step) / 8.0 : 0.0;
             float x = float(p.x) + sin(float(p.y) * 0.05) * 3.0;
             float foot = -43.0 - float(b) * 13.0 + sin(x * 0.055 + t * 0.05 + float(b) * 2.0) * 7.0 + sin(x * 0.13 - t * 0.07) * 2.6;
             float up = foot - float(p.y);
@@ -646,21 +656,24 @@ static float3 hm_valley(thread const HMPlace &H) {
     c = hm_firs(H, c, -8, 5, 11, 601, 0.46, 0);
     if (p.y >= -9) c = hm_hour(H, float3(206, 222, 240), 0.34);
     c = hm_firs(H, c, -4, 8, 19, 621, 0.20, 0);
+    if (H.part == 2) c = float3(-1.0);
     // The snow he sits on.
     int drift = -3 - hm_ridge(p.x, 21.0, 5.0, 13.0);
-    if (p.y >= drift) {
+    if (p.y >= drift && H.part != 1) {
         float roll = sk_noise(float2(float(p.x) / 19.0, float(p.y) / 4.0) + 7.0) + (hm_weave(p) - 0.5) * 0.10;
         float3 s = roll > 0.64 ? float3(196, 214, 238) : roll < 0.24 ? float3(255, 255, 255) : float3(228, 238, 250);
         if (p.y == drift) s = float3(255, 255, 255);
         // His shadow.
         float2 d = (float2(p) - float2(-float(H.S.side) * 6.0, 1.0)) / float2(23.0, 2.6);
-        if (dot(d, d) < 1.0 && p.y >= 0) s = float3(164, 188, 222);
+        if (dot(d, d) < 1.0 && p.y >= 0 && H.part == 0) s = float3(164, 188, 222);
         if (hm_hash(p.x + H.step / 24, p.y) > 0.991) s = float3(255, 255, 255);
         c = hm_hour(H, s, 0.0);
     }
-    c = hm_firs(H, c, 4, 30, 52, 643, 0.0, 34);
+    if (H.part == 2) return c;
+    // The firs beside him stand on it.
+    if (H.part == 0) c = hm_firs(H, c, 4, 30, 52, 643, 0.0, 34);
     // Snow coming down.
-    for (int L = 0; L < (H.day > 0.6 ? 1 : 3); L++) {
+    for (int L = 0; L < (H.day > 0.6 ? 1 : H.part == 0 ? 3 : 2); L++) {
         int gap = 15 - L * 2, fall = H.step * (L + 1) / 5;
         int2 q = int2(p.x + int(round(sin(float(p.y - fall) * 0.16 + float(L)) * 1.6)) + fall / 4, p.y - fall);
         int2 g = int2(floor(float2(q) / float(gap)));
@@ -740,7 +753,7 @@ static float3 hm_plain(thread const HMPlace &H) {
     c = hm_acacia(H, c, int2(H.right - 17, -7), 1.25, 83, 0.12);
     // His shadow.
     float2 d = (float2(p) - float2(-float(H.S.side) * 7.0, 1.0)) / float2(25.0, 2.6);
-    if (dot(d, d) < 1.0 && p.y >= 0) c = hm_hour(H, float3(150, 112, 64), 0.0);
+    if (dot(d, d) < 1.0 && p.y >= 0 && H.part == 0) c = hm_hour(H, float3(150, 112, 64), 0.0);
     c = hm_blades(H, c, -3, 3, 8, 701, 0);
     c = hm_blades(H, c, 3, 3, 13, 711, 21);
     return c;
@@ -766,7 +779,8 @@ static float3 hm_jungle(thread const HMPlace &H) {
     float3 c = hm_sky(H, 26, 2);
     c = hm_clouds(H, c, -2, 78, 40, 14, 121, 60, 0.30);
     // Crowns of trees, one hill of them behind another, and mist lying between.
-    for (int L = 0; L < 3; L++) {
+    if (H.part == 2) c = float3(-1.0);
+    for (int L = H.part == 2 ? 2 : 0; L < (H.part == 1 ? 2 : 3); L++) {
         const int foot[3] = { 19, 31, 46 }, apart[3] = { 7, 11, 17 }, big[3] = { 11, 16, 23 };
         const float far[3] = { 0.62, 0.38, 0.16 }, roll[3] = { 13.0, 13.0, 9.0 };
         const float3 dark[3] = { float3(66, 116, 96), float3(40, 98, 72), float3(24, 74, 54) };
@@ -786,6 +800,7 @@ static float3 hm_jungle(thread const HMPlace &H) {
             c = mix(c, H.K.haze, 0.55 * floor(mist * 4.0 + hm_weave(p) * 0.7) / 4.0 * (L == 2 ? 0.3 : 1.0));
         }
     }
+    if (H.part == 2) return c;
     const float3 leaf[4] = { float3(0), float3(28, 84, 48), float3(60, 132, 58), float3(136, 188, 84) };
     // The roof of leaves over the branch.
     int roof = hm_canopy(H, p, -21, 9.0, 91.0);
@@ -803,7 +818,7 @@ static float3 hm_jungle(thread const HMPlace &H) {
     int near = hm_canopy(H, p, H.top + 8 + abs(p.x - 8) / 6, 6.0, 17.0);
     if (near > 0) c = hm_hour(H, near == 3 ? float3(64, 126, 54) : near == 2 ? float3(34, 88, 46) : float3(20, 60, 40), 0.0);
     // Great leaves close by, in the corners.
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 7 && H.part == 0; i++) {
         const float2 at[7] = { float2(0, 58), float2(0, 60), float2(4, 62), float2(0, 58), float2(-3, 61), float2(1, 63), float2(-8, 64) };
         const float2 way[7] = { float2(0.55, -0.9), float2(1.0, -0.45), float2(1.0, -0.12), float2(-0.5, -0.9), float2(-1.0, -0.55), float2(-0.95, -0.2), float2(-0.2, -1.0) };
         const float reach[7] = { 36, 34, 30, 40, 36, 30, 26 };
@@ -839,8 +854,8 @@ static float3 hm_place(int place, thread const HMPlace &H) {
 }
 
 /// `size`: the window in art pixels. `art`: how big one is drawn, points. `step`: eighths of a second.
-/// `sun` and `moon` are the hour's sky. `from`: the column and the row the animal is at, and in w the
-/// place.
+/// `sun` and `moon` are the hour's sky. `from`: the column and the row the animal is at, in z which part
+/// of the place (HMPlace.part, and over the point HMPlace.under), and in w the place.
 [[ stitchable ]] half4 animalHome(float2 position, half4 color, float2 size, float art, float step, float4 sun, float4 moon,
                                   float4 from) {
     (void)color;
@@ -852,12 +867,15 @@ static float3 hm_place(int place, thread const HMPlace &H) {
     H.right = int(size.x) - 1 - at.x;
     H.bottom = int(size.y) - 1 - at.y;
     H.step = int(step);
+    H.part = int(from.z);
+    H.under = saturate(fract(from.z) / 0.9);
     H.S = wk_sky_state(sun, moon);
     H.K = wk_look(H.S);
     H.day = smoothstep(-3.0, 16.0, H.S.elev);
     H.night = 1.0 - smoothstep(-13.0, -4.0, H.S.elev);
     H.low = (1.0 - smoothstep(2.0, 16.0, H.S.elev)) * smoothstep(-9.0, -3.0, H.S.elev);
     float3 c = hm_place(int(from.w), H);
+    if (H.part == 2 && c.x < 0.0) return half4(0.0h);
     c.x = clamp(c.x, 0.0, 0.99);
     return half4(half3(saturate(sk_linear_to_srgb(sk_oklab_to_linear(c)))), 1.0h);
 }

@@ -55,6 +55,10 @@ the light never jumps between hours. Source: https://bottosson.github.io/posts/o
   value of noise before the color is rounded to 8 bits, the usual way to hide banding in a
   gradient.
 
+- **Timers as shutters** (`CardFilm.swift` and `scripts/make_card_clock.py`). A Live Activity runs no
+  code, but its timers count, so a timer in a font of solid blocks can show a row of pictures one
+  after another. Bryce Bostwick worked this out for widgets and wrote about it in his WidgetAnimation
+  project (github.com/brycebostwick/WidgetAnimation). The code and the fonts here are our own.
 - **Hashing whole numbers** (`hash` in the animals' simulations). The two large primes it
   multiplies by, 73856093 and 19349663, are the ones in Teschner and others, "Optimized Spatial
   Hashing for Collision Detection of Deformable Objects" (2003). It picks which plant or star
