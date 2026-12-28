@@ -16,6 +16,7 @@ A fork of [krispuckett/halfwild](https://github.com/krispuckett/halfwild) with t
 | The orca, the app's own animal | `app/Agent/World/IslandPixelOrca.metal`, `IslandPixelOrcaSim.swift`, `orca` and `own` in `IslandAnimal.swift` |
 | The teacup pig, picked in Settings, Animal | `app/Agent/World/IslandPixelPiglet.metal`, `IslandPixelPigletSim.swift`, its line in `IslandAnimal.swift` |
 | The scripts that draw them | `app/scripts/animals/` |
+| Where their Lock Screen loop is cut | the `orca` and `piglet` lines in `cuts` in `app/Agent/World/CardFilms.swift` |
 | The hooks they hang on | `dress` in `IslandPixelDolphinSim.swift` and `IslandPixelCorgiSim.swift`, `PIXEL_DRESS` in the two shaders |
 | Handing work to the other person on the same Mac | `server/handoffs.ts`, its wiring in `server.ts` and `turn.ts`, `test/handoffs.test.ts`, and `peer` and `handOff` in the app |
 | Picking who answers from the phone | `server/agents/choices.ts`, `answerWith` in `server.ts`, `./halfwild agents`, `test/choices.test.ts`, and Runs on in the app's Settings |
@@ -29,7 +30,7 @@ uv run --with pillow app/scripts/animals/orca.py
 uv run --with pillow app/scripts/animals/piglet.py
 ```
 
-They write the `.metal` and the `Sim.swift` files, so change the scripts and never those. To see an animal without building the app, `app/scripts/animals/preview.sh Orca /tmp/orca` draws a whole turn at four hours of the day.
+They write the `.metal` and the `Sim.swift` files, so change the scripts and never those. The two animals' lines in `cuts` are the dolphin's and the corgi's numbers, so when he changes those, copy them over too. To see an animal without building the app, `app/scripts/animals/preview.sh Orca /tmp/orca` draws a whole turn at four hours of the day.
 
 ## Taking Kris's changes
 

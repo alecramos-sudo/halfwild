@@ -31,6 +31,9 @@ enum CardFilms {
         "lion": Cut(from: 36.042, length: 5.208, land: 74, rows: 26),
         "bat": Cut(from: 46.958, length: 5.417, land: 40, near: true),
         "corgi": Cut(from: 75.292, length: 4.417, land: 115, near: true),
+        // The dolphin's flight and the corgi's, in other skins, so cut where theirs are.
+        "orca": Cut(from: 18.417, length: 4.542, sink: 34),
+        "piglet": Cut(from: 75.292, length: 4.417, land: 115, near: true),
     ]
 
     /// What the films on the phone have to match. A change starts the drawing again (RootView).
