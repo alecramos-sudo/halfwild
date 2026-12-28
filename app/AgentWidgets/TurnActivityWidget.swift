@@ -10,7 +10,13 @@ struct TurnActivityWidget: Widget {
         ActivityConfiguration(for: AgentTurnAttributes.self) { context in
             // Night glass on the Lock Screen too: the paper tint turned mustard over
             // the wallpaper while the words resolved to cream.
-            TurnLockScreen(context: context)
+            Group {
+                if let film = CardFilm.ready(for: context.attributes.startedAt) {
+                    TurnFilmCard(show: film.show, reel: film.reel, context: context)
+                } else {
+                    TurnLockScreen(context: context)
+                }
+            }
                 .activityBackgroundTint(Island.night.opacity(0.78))
                 .activitySystemActionForegroundColor(Island.cream)
                 .widgetURL(TurnActivityWidget.url(context))
@@ -102,6 +108,13 @@ struct TurnActivityWidget: Widget {
 
     static func url(_ context: ActivityViewContext<AgentTurnAttributes>) -> URL? {
         URL(string: "\(Brand.scheme)://thread/\(context.attributes.threadID)")
+    }
+
+    /// The status line. Stale: the phone put the app to sleep mid-reply, so the island stopped hearing
+    /// from it; the server finishes regardless (an earlier "Stopped updating" line that pointed at
+    /// Messages read as broken, and at the wrong place for an app turn).
+    static func doing(_ context: ActivityViewContext<AgentTurnAttributes>) -> String {
+        context.isStale ? "Still working. The answer lands in the app." : context.state.status
     }
 
     /// Held open, the answer takes four lines: the server's island version, written to fit them,
@@ -222,7 +235,7 @@ private struct IslandWord: View {
 }
 
 /// The island is always night: the palette after dark.
-private enum Island {
+enum Island {
     static var night: Color { Palette.current.night(\.paper) }
     static var cream: Color { Palette.current.night(\.ink) }
     static var quiet: Color { Palette.current.night(\.quiet) }
@@ -230,7 +243,7 @@ private enum Island {
 }
 
 /// Time taken: counting while the server works, fixed once the answer lands.
-private struct TurnClock: View {
+struct TurnClock: View {
     let context: ActivityViewContext<AgentTurnAttributes>
 
     var body: some View {
@@ -246,6 +259,7 @@ private struct TurnClock: View {
     }
 }
 
+/// The Lock Screen's card with no film to show: before the app has drawn one, or with no App Group.
 private struct TurnLockScreen: View {
     let context: ActivityViewContext<AgentTurnAttributes>
 
@@ -267,10 +281,7 @@ private struct TurnLockScreen: View {
                     .foregroundStyle(Island.cream)
                     .lineLimit(4)
             } else {
-                // Stale: the phone put the app to sleep mid-reply, so the island stopped hearing
-                // from it; the server finishes regardless (an earlier "Stopped updating" line that
-                // pointed at Messages read as broken, and at the wrong place for an app turn).
-                Text(context.isStale ? "Still working. The answer lands in the app." : context.state.status)
+                Text(TurnActivityWidget.doing(context))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Island.cream)
                     .lineLimit(1)

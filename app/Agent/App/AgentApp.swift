@@ -54,6 +54,7 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = Appearance.system
+    @AppStorage(IslandAnimal.key) private var animal = IslandAnimal.own.id
     /// The finger's live offset while the threads panel is dragged. A GestureState
     /// resets itself when the gesture ends OR is cancelled (a scroll view taking the
     /// touch mid-swipe), so the panel can never be left parked mid-screen.
@@ -104,6 +105,11 @@ struct RootView: View {
             Keychain.shareLook(appearance: appearance.rawValue)
             // The world's stills for the thinking island's Live Activity.
             if await launchGate.opened() { await WorldStills.renderIfNeeded() }
+        }
+        // Their animal's film for the Lock Screen card, in the sky's four lights. It's drawn while the
+        // app is in front, where iOS lets it draw, and goes on from there the next time.
+        .task(id: CardFilms.Need(animal: animal, inFront: scenePhase == .active)) {
+            if scenePhase == .active { await CardFilms.renderIfNeeded(for: IslandAnimal.named(animal)) }
         }
         .onOpenURL { model.handle($0) }
         // The person is at their Mac while the phone waits for a code or an answer.
@@ -374,6 +380,7 @@ enum DemoLaunch {
     @MainActor
     static func run(_ model: AppModel) async {
         let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "cardSearch") { await CardFilmSearch.run(defaults) }
         if let thread = defaults.string(forKey: "demoThread") { model.open(threadID: thread) }
         // -demoNewThread YES: a new thread, before its first message.
         if defaults.bool(forKey: "demoNewThread") { await model.newThread() }

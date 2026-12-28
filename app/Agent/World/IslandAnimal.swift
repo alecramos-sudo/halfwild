@@ -59,8 +59,9 @@ struct IslandAnimal: Identifiable, Sendable {
     ]
 
     /// What a drawing goes in. The island's black; the welcome, where no island cuts the animal and the
-    /// wren's motes run on past the frame; or its home, where it's drawn alone and the black is clear.
-    enum Setting: Float, Sendable { case island = 0, welcome = 1, home = 2 }
+    /// wren's motes run on past the frame; its home, where it's drawn alone and the black is clear; or
+    /// its home on the Lock Screen card, which has room over the island's frame for a leap.
+    enum Setting: Float, Sendable { case island = 0, welcome = 1, home = 2, card = 3 }
 
     /// Where the person's pick is stored, by id.
     static let key = "islandAnimal"

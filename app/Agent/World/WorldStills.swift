@@ -15,7 +15,7 @@ enum WorldStills {
     static let size = CGSize(width: 360, height: 72)
 
     /// Each light's held sky (WorldSky.Moment), by the names WorldStill reads.
-    private static let lights: [(name: String, moment: WorldSky.Moment)] = [
+    static let lights: [(name: String, moment: WorldSky.Moment)] = [
         ("night", .night), ("dawn", .dawn), ("day", .noon), ("dusk", .dusk),
     ]
 

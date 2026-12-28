@@ -984,6 +984,9 @@ struct NGarden {
     /// How far each wing is open is in the wings' own part; these are for both: how strongly the
     /// skin shows its panes, 0 to 1, and how far out along the skin the fold of light has run.
     float glass, fold;
+    /// On the Lock Screen card (CardFilms.swift): how much of the day reaches the garden, which hangs from
+    /// the leaves overhead there. Under 0 anywhere else.
+    float card = -1.0;
 };
 
 static inline NGarden ng_read(device const float *field, int at, WKSky S, WKLook K) {
@@ -1229,11 +1232,13 @@ static inline float3 ng_things(NGarden G, device const float *field, int at, int
         int n = t.x + q.y * w + q.x;
         int code = (ng_art[n >> 3] >> ((n & 7) * 4)) & 15;
         if (code == 0) continue;
-        if (near < 0.0) { near = ng_near(field, at, cell); lamp = ng_lamp(field, at, cell); }
+        if (near < 0.0) { near = max(ng_near(field, at, cell), G.card); lamp = ng_lamp(field, at, cell); }
         float glow = field[o + 3];
         float3 c = ng_leafy(G, f, code, max(glow, 0.0), near, lamp);
         if (c.x < 0.0) continue;
-        if (glow < 0.0) c *= 1.0 + glow;     // on its way out, or in
+        // On its way out, or in: into the dark, or against the card's sky a few pixels at a time.
+        if (glow < 0.0 && G.card >= 0.0) { if (sk_hash(float2(q) + 0.5) >= 1.0 + glow) continue; }
+        else if (glow < 0.0) c *= 1.0 + glow;
         if (f == ng_branch && !home) c.x *= 1.0 - floor(saturate((float(cell.x - cols) + 27.0) / 24.0) * 5.0 + 0.5) / 5.0;
         return c;
     }
@@ -1246,8 +1251,11 @@ static inline float3 ng_things(NGarden G, device const float *field, int at, int
 static inline float3 ng_behind(NGarden G, device const float *field, int at, int grid, int2 cell, bool home, int cols) {
     int v = 0;
     int2 g = cell - int2(0, ng_top);
+    // The stems begin at the island's edge, in its black. On the card they go on up into the leaves.
+    if (G.card >= 0.0 && g.y < 0 && g.y >= -14) g.y = 0;
+    bool above = cell.y < ng_top;
     if (g.x >= 0 && g.y >= 0 && g.x < cols && g.y < ng_rows) v = int(field[grid + g.y * cols + g.x]);
-    int dust = v & 7, stalk = v >> 3;
+    int dust = above ? 0 : v & 7, stalk = v >> 3;
     // In the message bar the dust is your voice, and nothing stands in front of it.
     float3 thing = dust > 0 && cols != ng_cols ? float3(-1.0) : ng_things(G, field, at, cell, false, home, cols);
     if (thing.x >= 0.0) return thing;
@@ -1259,7 +1267,7 @@ static inline float3 ng_behind(NGarden G, device const float *field, int at, int
         lab.yz = mix(lab.yz, ng_warm(G), lamp * 0.5);
         return lab;
     }
-    if (stalk > 0) return ng_leafy(G, 0, 8 + stalk, 0.0, max(ng_near(field, at, cell), stalk > 2 ? 0.55 : 0.2) * field[at + 5], ng_lamp(field, at, cell));
+    if (stalk > 0) return ng_leafy(G, 0, 8 + stalk, 0.0, max(max(ng_near(field, at, cell), G.card), stalk > 2 ? 0.55 : 0.2) * field[at + 5], ng_lamp(field, at, cell));
     return float3(-1.0);
 }
 
@@ -1288,6 +1296,7 @@ static constant int bt_garden = 12, bt_grid = bt_garden + ng_size;
 
     WKSky S = wk_sky_state(sun, moon);
     NGarden G = ng_read(field, bt_garden, S, wk_look(S));
+    if (place.w > 2.5) G.card = 0.6 * smoothstep(-10.0, 0.0, S.elev);
 
     int f = int(field[1]), over = int(field[4]), cols = field[8] > 0.0 ? int(field[8]) : ng_cols;
     int2 q = cell - int2(int(field[2]), int(field[3])), put = int2(int(field[5]), int(field[6]));
